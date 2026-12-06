@@ -81,7 +81,7 @@
 //            read from a folder standing in for its page: the charger's firmware is the newest,
 //            then a newer one is out, beside the firmware and on Home. Not part of "everything".
 
-import { app, clipboard, session } from "electron";
+import { app, clipboard, nativeImage, session } from "electron";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync, appendFileSync, copyFileSync, cpSync, createReadStream, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, utimesSync } from "node:fs";
@@ -1602,15 +1602,29 @@ async function garage(tools) {
   const pack014 = Object.values(library.batteries.packs).find((pack) => pack.name === "014").id;
   const first = join(folder, "practice-014.bbl"), second = join(folder, "two-packs.bbl");
   writeFileSync(first, sampleDump({ arms: [{ seconds: 24, powerUp: 0 }, { seconds: 2, powerUp: 0 }] }));
-  writeFileSync(second, sampleDump({ arms: [{ seconds: 20, powerUp: 0 }, { seconds: 18, powerUp: 1 }], seed: 23 }));
+  // The second log on a second tune: a step more Damping, which moved pitch's D with it.
+  writeFileSync(second, sampleDump({ arms: [{ seconds: 20, powerUp: 0 }, { seconds: 18, powerUp: 1 }], seed: 23, tune: { simplified_d_gain: "110", pitchPID: "47,84,37" } }));
+  const earlier = (Date.now() - 600000) / 1000;
+  utimesSync(first, earlier, earlier);
+  // Another whoop, on other rates, to set beside the feel to match.
+  const third = join(folder, "other-whoop.bbl");
+  writeFileSync(third, sampleDump({ arms: [{ seconds: 22, powerUp: 0 }], seed: 31, craft: "Other Whoop", uid: "MADEUP000000000000000002", tune: { rates: "60,60,60" } }));
   const { js, errors } = await page(tools);
   const before = errors.length;
+  // A backup taken out goes to the Trash; here, a made-up one is simply deleted.
+  const realTrash = library.trash;
+  library.trash = async (path) => rmSync(path, { recursive: true, force: true });
+  // The Tune tab copies to the clipboard: what the pilot had on it is put back after. Where the
+  // clipboard can't be read, as in a sandbox, what was copied is read from the page instead.
+  const pilotsClipboard = clipboard.readText();
+  const readable = typeof pilotsClipboard === "string";
+  const copiedText = async () => (readable ? clipboard.readText() : `${await js(`return document.querySelector('[data-probe="garage copied"] pre')?.textContent ?? ""`)}\n`);
   try {
     await js(`window.hangar_.app.editor?.close(); await window.hangar_.app.trackView?.close({ sure: true }); await window.hangar_.app.tool?.close(); await window.showForSnapshot("home")`);
     await js(`document.querySelector('[data-probe="tile garage"]').click()`);
     await pause(300);
     const opened = await js(`return { title: document.querySelector(".garage .head-title")?.textContent ?? null, on: document.querySelector('[data-probe="tile garage"]')?.classList.contains("on") ?? false, open: Boolean(document.querySelector('[data-probe="garage open"]')) }`);
-    say(opened.title === "Whoop Garage" && opened.on && opened.open, "the Whoop Garage opens from the sidebar, with a way to open a log", JSON.stringify(opened));
+    say(opened.title === "Garage" && opened.on && opened.open, "the Garage opens from the sidebar, with a way to open a log", JSON.stringify(opened));
 
     // The first log: one power-up, a flight and a hop.
     await js(`const { openLog } = await import("./views/garage.js"); await openLog(${JSON.stringify(first)})`);
@@ -1720,6 +1734,211 @@ async function garage(tools) {
     await pause(300);
     say((library.garage.whoops[whoopId]?.changes ?? []).length === 0, "a change noted can be taken back");
 
+    // Its tunes: the two its logs carry, the newest flying now, with what changed.
+    await js(`document.querySelector('[data-probe="garage whoop tab tune"]').click()`);
+    await until(js, `return Boolean(document.querySelector('[data-probe="garage tune 2"]'))`, 10);
+    const tunes = await js(`return [...document.querySelectorAll('[data-probe^="garage tune "].garage-tune')].map((one) => one.textContent)`);
+    say(tunes.length === 2 && /^Tune 2.*FLYING NOW/.test(tunes[0]) && /From Tune 1: Damping 1\.00 → 1\.10\./.test(tunes[0]) && /^Tune 1.*The first tune in its logs/.test(tunes[1]),
+      "a whoop's Tune tab has each tune its logs carry, the one flying now first, with what changed", tunes.map((one) => one.slice(0, 90)).join(" | "));
+    await js(`document.querySelector('[data-probe="garage tune copy 2"]').click()`);
+    await until(js, `return Boolean(document.querySelector('[data-probe="garage copied"]'))`, 10);
+    const whole = await copiedText();
+    say(/^# Made-up Whoop: Tune 2/.test(whole) && /\nset rates_type = ACTUAL\n/.test(whole) && /\nset d_pitch = 37\n/.test(whole) && /\nset simplified_d_gain = 110\n/.test(whole) && whole.endsWith("\nsave\n"),
+      "Copy for the CLI puts every setting of the tune flying now on the clipboard, ending with save", `${whole.split("\n").length} lines`);
+    await js(`document.querySelector('[data-probe="garage tune back 1"]').click()`);
+    await pause(250);
+    const back = await copiedText();
+    say(back === "# Made-up Whoop: back to Tune 1\nset simplified_d_gain = 100\nset d_pitch = 34\nsave\n", "Go back to this one copies only what differs from the tune flying now", JSON.stringify(back));
+
+    // The feel to match: this whoop's tune, then another whoop set beside it.
+    await js(`document.querySelector('[data-probe="garage feel set"]').click()`);
+    await until(js, `return /THE FEEL TO MATCH: TUNE 2/.test(document.querySelector('[data-probe="garage feel"]')?.textContent ?? "")`, 10);
+    say(library.garage.feel?.whoop === whoopId && library.garage.feel.values.d_pitch === "37", "a whoop's tune is made the feel to match");
+    await js(`const { openLog } = await import("./views/garage.js"); await openLog(${JSON.stringify(third)})`);
+    await until(js, `return Boolean(document.querySelector('[data-probe="garage powerup 0"]'))`, 20);
+    await js(`document.querySelector('[data-probe="garage keep"]').click()`);
+    await until(js, `return !document.querySelector('[data-probe="garage keep"]')`, 10);
+    const otherWhoop = Object.keys(library.garage.whoops).find((id) => library.garage.whoops[id].uid === "MADEUP000000000000000002");
+    await js(`const { openWhoop } = await import("./views/garage.js"); openWhoop(${JSON.stringify(otherWhoop)}, "tune")`);
+    await until(js, `return /Made-up Whoop's Tune 2/.test(document.querySelector('[data-probe="garage feel"]')?.textContent ?? "")`, 10);
+    const beside = await js(`return document.querySelector('[data-probe="garage feel"]')?.textContent ?? ""`);
+    say(/Its rates aren't Made-up Whoop's Tune 2's/.test(beside) && /Roll and pitch rate 600 → 670 °\/s/.test(beside), "another whoop's Tune tab sets it beside the feel to match, with what differs", beside.slice(0, 200));
+    await js(`document.querySelector('[data-probe="garage feel rates"]').click()`);
+    await pause(250);
+    const theirRates = await copiedText();
+    say(/^# Made-up Whoop's rates, for Other Whoop\nset rates_type = ACTUAL\n/.test(theirRates) && /\nset roll_srate = 67\n/.test(theirRates) && !/p_roll/.test(theirRates), "the feel to match's rates are copied for the other whoop", `${theirRates.split("\n").length} lines`);
+    await js(`document.querySelector('[data-probe="garage feel clear"]').click()`);
+    await pause(250);
+    say(library.garage.feel === null, "the feel to match can be cleared");
+
+    // A full backup: a diff all pasted, checked against the tune, copied back and taken out.
+    await js(`const { openWhoop } = await import("./views/garage.js"); openWhoop(${JSON.stringify(whoopId)}, "tune")`);
+    await until(js, `return Boolean(document.querySelector('[data-probe="garage paste diff"]'))`, 10);
+    const paste = async (text) => {
+      if (!readable) return js(`const { pasteDiff } = await import("./views/garage.js"); await pasteDiff(${JSON.stringify(whoopId)}, ${JSON.stringify(text)})`);
+      clipboard.writeText(text);
+      return js(`document.querySelector('[data-probe="garage paste diff"]').click()`);
+    };
+    await paste("not a diff all");
+    await until(js, `return Boolean(document.querySelector('[data-probe="garage whoop problem"]'))`, 10);
+    const refused = await js(`return document.querySelector('[data-probe="garage whoop problem"]')?.textContent ?? ""`);
+    say(/doesn't look like Betaflight's diff all/.test(refused) && !(library.garage.whoops[whoopId].backups ?? []).length, "something that isn't a diff all isn't kept", refused);
+    await paste("# diff all\n\n# version\n# Betaflight / STM32F411 (S411) 4.5.1 Jan  1 2026 / 00:00:00 (00000000) MSP API: 1.46\n\n# name: Made-up Whoop\nset name = Made-up Whoop\n\nprofile 0\nset d_pitch = 37\nset simplified_d_gain = 110\n\nrateprofile 0\nset rates_type = ACTUAL\n");
+    await until(js, `return Boolean(document.querySelector('[data-probe^="garage backup b"]'))`, 10);
+    const backup = (library.garage.whoops[whoopId].backups ?? [])[0];
+    const backupFile = backup && join(library.garageFolder, "Backups", whoopId, backup.file);
+    const backupRow = await js(`return document.querySelector('[data-probe^="garage backup b"]')?.textContent ?? ""`);
+    say(Boolean(backup) && existsSync(backupFile) && backup.version === "4.5.1" && /It holds Tune 2, the tune it flies now/.test(backupRow), "a pasted diff all is kept in the library, and said to hold the tune flying now", backupRow.slice(0, 160));
+    await js(`document.querySelector('[data-probe="garage backup copy ${backup?.id}"]').click()`);
+    await pause(250);
+    const copiedBackup = await js(`return document.querySelector('[data-probe="garage copied"]')?.textContent ?? ""`);
+    say((!readable || (/^# diff all\n/.test(clipboard.readText()) && clipboard.readText().endsWith("\nsave\n"))) && /It ends with save/.test(copiedBackup), "a backup copied ends with save, to paste back", readable ? "" : "the clipboard can't be read here, so only the page was seen");
+    await js(`document.querySelector('[data-probe="garage backup forget ${backup?.id}"]').click()`);
+    await pause(400);
+    say(!(library.garage.whoops[whoopId].backups ?? []).length && !existsSync(backupFile), "a backup is taken out");
+
+    // The Garage for every drone: one added by hand, its parts' shops and prices from a made-up shop
+    // on this computer, its spares and wishlist, its photo; one added from a dropped backup, with its
+    // rate profiles, switches and battery alarms; and one taken out.
+    const shop = createServer((asked, answer) => {
+      const path = new URL(asked.url, "http://127.0.0.1").pathname;
+      const html = (body) => { answer.writeHead(200, { "content-type": "text/html" }); answer.end(body); };
+      if (path === "/products/made-up-props.js") {
+        answer.writeHead(200, { "content-type": "application/json" });
+        return answer.end(JSON.stringify({ title: "Made-up Props", variants: [{ id: 111, title: "Grey", public_title: "Grey", price: 349, available: true }, { id: 222, title: "Clear", public_title: "Clear", price: 499, available: false }] }));
+      }
+      if (path === "/products/made-up-props") return html('<html><head><meta property="og:title" content="Made-up Props"><script src="https://cdn.shopify.com/s/x.js"></script></head><body></body></html>');
+      if (path === "/item/frame") return html(`<html><head><title>Made-up Frame</title><script type="application/ld+json">${JSON.stringify({ "@type": "Product", name: "Made-up Frame", offers: { "@type": "Offer", price: "19.99", priceCurrency: "USD", availability: "https://schema.org/InStock" } })}</script></head></html>`);
+      if (path === "/wall") { answer.writeHead(403, { "content-type": "text/html" }); return answer.end("<html><head><title>Just a moment...</title></head></html>"); }
+      answer.writeHead(404);
+      answer.end();
+    });
+    await new Promise((done) => shop.listen(0, "127.0.0.1", done));
+    const at = `http://127.0.0.1:${shop.address().port}`;
+    try {
+      await js(`await window.showForSnapshot("garage")`);
+      await js(`document.querySelector('[data-probe="garage add open"]').click()`);
+      await until(js, `return Boolean(document.querySelector('[data-probe="garage add name"]'))`, 10);
+      await js(`const name = document.querySelector('[data-probe="garage add name"]'); name.value = "Made-up Five"; name.dispatchEvent(new Event("input", { bubbles: true }));
+        const kind = document.querySelector('[data-probe="garage add kind"]'); kind.value = "five"; kind.dispatchEvent(new Event("change", { bubbles: true }));`);
+      await pause(150);
+      await js(`document.querySelector('[data-probe="garage add save"]').click()`);
+      await until(js, `return Boolean(document.querySelector('[data-probe="garage part esc"]'))`, 10);
+      const five = Object.values(library.garage.whoops).find((one) => one.name === "Made-up Five");
+      say(five?.kind === "five" && five.from === "hand", "a drone is added by hand with its kind, and its page opens on Build with a 5-inch's parts", JSON.stringify(five ?? {}).slice(0, 120));
+      const addLink = async (key, link) => {
+        await js(`document.querySelector('[data-probe="garage link add ${key}"]').click()`);
+        await until(js, `return Boolean(document.querySelector('[data-probe="garage link field ${key}"]'))`, 10);
+        await js(`const field = document.querySelector('[data-probe="garage link field ${key}"]'); field.value = ${JSON.stringify(link)}; field.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector('[data-probe="garage link save ${key}"]').click()`);
+      };
+      const rowText = (key) => js(`return document.querySelector('[data-probe="garage part row ${key}"]')?.textContent ?? ""`);
+      await addLink("frame", `${at}/item/frame`);
+      await until(js, `return /19\\.99/.test(document.querySelector('[data-probe="garage part row frame"]')?.textContent ?? "")`, 15);
+      const frameRow = await rowText("frame");
+      say(library.garage.whoops[five.id].links?.frame === `${at}/item/frame` && /\$19\.99/.test(frameRow) && /In stock/.test(frameRow), "a part's shop link is kept, and its price and stock read from the shop's page", frameRow.slice(0, 120));
+      await addLink("props", `${at}/products/made-up-props`);
+      await until(js, `return Boolean(document.querySelector('[data-probe="garage part row props"] [data-probe="garage variant"]'))`, 15);
+      const propsRow = await rowText("props");
+      say(/from \$3\.49/.test(propsRow), "a Shopify page with two kinds says the cheapest as from, and asks which", propsRow.slice(0, 140));
+      await js(`const pick = document.querySelector('[data-probe="garage part row props"] [data-probe="garage variant"]'); pick.value = "222"; pick.dispatchEvent(new Event("change", { bubbles: true }))`);
+      await until(js, `return /4\\.99/.test(document.querySelector('[data-probe="garage part row props"]')?.textContent ?? "")`, 15);
+      const clearRow = await rowText("props");
+      say(/variant=222$/.test(library.garage.whoops[five.id].links?.props ?? "") && /\$4\.99/.test(clearRow) && /Out of stock/.test(clearRow), "choosing the kind keeps it in the link, with its own price and stock", clearRow.slice(0, 140));
+      await addLink("motors", `${at}/wall`);
+      await until(js, `return /doesn't let programs/.test(document.querySelector('[data-probe="garage part row motors"]')?.textContent ?? "")`, 15);
+      say(true, "a shop that won't let programs read its page says so");
+      await addLink("esc", "ftp://not-a-shop");
+      await until(js, `return Boolean(document.querySelector('[data-probe="garage whoop problem"]'))`, 10);
+      say(!library.garage.whoops[five.id].links?.esc, "an address that isn't a web page isn't kept as a link");
+      await js(`[...document.querySelectorAll(".garage-link-edit .button")].find((one) => one.textContent === "Cancel")?.click()`);
+      const sum = await js(`return document.querySelector('[data-probe="garage parts total"]')?.textContent ?? ""`);
+      say(/\$24\.98/.test(sum), "the parts with a price are added up", sum);
+
+      // Its photo.
+      const picture = join(folder, "photo.png");
+      writeFileSync(picture, nativeImage.createFromBitmap(Buffer.alloc(40 * 30 * 4, 180), { width: 40, height: 30 }).toPNG());
+      await js(`const answer = await window.hangar.ask("setGaragePhoto", ${JSON.stringify(five.id)}, ${JSON.stringify(picture)}); return Boolean(answer?.garage)`);
+      await until(js, `return Boolean(document.querySelector("img.garage-photo"))`, 10);
+      const photoFile = library.garage.whoops[five.id].photo?.file;
+      say(Boolean(photoFile) && existsSync(join(library.garageFolder, "Photos", photoFile)), "a photo is kept in the library's Garage folder and shown on the drone's page", photoFile ?? "");
+
+      // Spares and the wishlist.
+      await js(`document.querySelector('[data-probe="garage whoop tab spares"]').click()`);
+      await until(js, `return Boolean(document.querySelector('[data-probe="garage spares name"]'))`, 10);
+      const typeInto = (probe, value) => js(`const field = document.querySelector('[data-probe="${probe}"]'); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event("input", { bubbles: true }))`);
+      await typeInto("garage spares name", "Props, a set of 4");
+      await typeInto("garage spares count", "2");
+      await js(`document.querySelector('[data-probe="garage spares add"]').click()`);
+      await until(js, `return Boolean(document.querySelector('[data-probe^="garage spare s"]'))`, 10);
+      const spare = library.garage.whoops[five.id].spares?.[0];
+      await js(`document.querySelector('[data-probe="garage spare less ${spare?.id}"]').click()`);
+      await pause(300);
+      say(library.garage.whoops[five.id].spares?.[0]?.count === 1, "a spare is listed with how many, and − takes one away", JSON.stringify(library.garage.whoops[five.id].spares));
+      await typeInto("garage wishlist name", "Made-up Frame");
+      await typeInto("garage wishlist link", `${at}/item/frame`);
+      await js(`document.querySelector('[data-probe="garage wishlist add"]').click()`);
+      await until(js, `return /19\\.99/.test(document.querySelector('[data-probe="garage wishlist total"]')?.textContent ?? "")`, 15);
+      const wish = library.garage.whoops[five.id].wishlist?.[0];
+      say(Boolean(wish?.link), "something on the wishlist is kept with its shop, and the wishlist added up");
+      await js(`document.querySelector('[data-probe="garage wish got ${wish?.id}"]').click()`);
+      await pause(300);
+      const after = library.garage.whoops[five.id];
+      say(!after.wishlist?.length && after.spares?.some((one) => one.name === "Made-up Frame" && one.count === 1), "Got it puts a bought one on the shelf with the spares");
+
+      // A drone added from a Betaflight backup dropped on the Garage.
+      const backupPath = join(folder, "BTFL_cli_backup_made_up.txt");
+      writeFileSync(backupPath, ["# diff all", "", "# version", "# Betaflight / STM32F405 (S405) 2026.6.2 Jun  1 2026 / 00:00:00 (00000000) MSP API: 1.48", "", "batch start", "", "defaults nosave", "",
+        "board_name MADEUPF405", "manufacturer_id MADE", "mcu_id 00aa00bb00cc00dd00ee00ff", "", "# name: Made-up Cine", "",
+        "serial UART3 64 115200 57600 0 115200", "serial UART4 131073 115200 57600 0 115200", "",
+        "aux 0 0 0 1700 2100 0 0", "aux 1 1 1 900 1300 0 0", "aux 2 35 2 1700 2100 0 0", "",
+        "set serialrx_provider = CRSF", "set motor_pwm_protocol = DSHOT300", "set dshot_bidir = ON", "set vcd_video_system = HD", "set osd_displayport_device = MSP", "set craft_name = Made-up Cine", "",
+        "battery_profile 0", "set bat_capacity = 550", "set vbat_warning_cell_voltage = 350", "",
+        "profile 0", "", "rateprofile 0", "", "rateprofile 1", "set rateprofile_name = MADEUP", "set roll_rc_rate = 12", "set pitch_rc_rate = 12", "set roll_srate = 60", "set pitch_srate = 60", "set yaw_srate = 50", "set roll_expo = 30", "set pitch_expo = 30", "",
+        "rateprofile 1", "", "batch end", ""].join("\n"));
+      await js(`await window.showForSnapshot("garage"); const { openFile } = await import("./views/garage.js"); await openFile(${JSON.stringify(backupPath)})`);
+      await until(js, `return /Made-up Cine/.test(document.querySelector('[data-probe="garage add name"]')?.value ?? "") && /diff all/.test(document.querySelector('[data-probe="garage add"]')?.textContent ?? "")`, 10);
+      await js(`const kind = document.querySelector('[data-probe="garage add kind"]'); kind.value = "cinewhoop"; kind.dispatchEvent(new Event("change", { bubbles: true }))`);
+      await pause(150);
+      await js(`document.querySelector('[data-probe="garage add save"]').click()`);
+      await until(js, `return document.querySelector('[data-probe="garage part board"]')?.value === "MADEUPF405"`, 10);
+      const cine = Object.values(library.garage.whoops).find((one) => one.name === "Made-up Cine");
+      say(cine?.uid === "00aa00bb00cc00dd00ee00ff" && cine.kind === "cinewhoop" && cine.backups?.length === 1, "a dropped backup adds a drone named for its craft name, known by its chip's number, with the backup kept", JSON.stringify(cine ?? {}).slice(0, 140));
+      await js(`document.querySelector('[data-probe="garage whoop tab rates"]').click()`);
+      await until(js, `return Boolean(document.querySelector('[data-probe="garage rate profile 1"]'))`, 10);
+      const rateCards = await js(`return [...document.querySelectorAll('[data-probe^="garage rate profile "]')].map((one) => one.dataset.probe + " " + one.textContent.slice(0, 80))`);
+      say(rateCards.length === 1 && /Rate profile 2, MADEUP/.test(rateCards[0]) && /CHOSEN IN THE BACKUP/.test(rateCards[0]), "the Rates tab shows the backup's rate profiles that aren't as Betaflight sets them", rateCards.join(" | "));
+      await js(`document.querySelector('[data-probe="garage rates copy 1"]').click()`);
+      await pause(250);
+      const rateText = await js(`return document.querySelector('[data-probe="garage copied"] pre')?.textContent ?? ""`);
+      say(/^# Made-up Cine: Rate profile 2, MADEUP\nrateprofile 1\nset rates_type = ACTUAL\n/.test(rateText) && /set roll_rc_rate = 12/.test(rateText) && /\nsave$/.test(rateText), "a rate profile is copied for the CLI into its own profile", JSON.stringify(rateText.slice(0, 120)));
+      await js(`document.querySelector('[data-probe="garage whoop tab radio"]').click()`);
+      await until(js, `return Boolean(document.querySelector('[data-probe="garage switches"]'))`, 10);
+      const radioText = await js(`return [document.querySelector('[data-probe="garage radio facts"]')?.textContent ?? "", document.querySelector('[data-probe="garage switches"]')?.textContent ?? ""]`);
+      say(/CRSF \(ExpressLRS or Crossfire\) on UART3/.test(radioText[0]) && /UART4, MSP DisplayPort/.test(radioText[0]) && /ARM/.test(radioText[1]) && /FLIP OVER AFTER CRASH/.test(radioText[1]) && /AUX 3/.test(radioText[1]),
+        "the Radio and video tab has the backup's receiver, video port and switches", `${radioText[0].slice(0, 120)} | ${radioText[1].slice(0, 120)}`);
+      await js(`const field = document.querySelector('[data-probe="garage radio videoSystem"]'); field.value = "DJI O4 Pro"; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true }))`);
+      await pause(300);
+      say(library.garage.whoops[cine.id].radio?.videoSystem === "DJI O4 Pro", "what's typed on the Radio and video tab is kept");
+      await js(`document.querySelector('[data-probe="garage whoop tab batteries"]').click()`);
+      await until(js, `return Boolean(document.querySelector('[data-probe="garage battery facts"]'))`, 10);
+      const batteryText = await js(`return document.querySelector('[data-probe="garage battery facts"]')?.textContent ?? ""`);
+      say(/550 mAh/.test(batteryText) && /3\.50 V a cell/.test(batteryText), "the Batteries tab has Betaflight's battery settings from the backup", batteryText.slice(0, 120));
+      await js(`document.querySelector('[data-probe="garage pack 014"] input')?.click()`);
+      await pause(300);
+      say(library.garage.whoops[cine.id].packs?.includes(pack014), "one of the packs in Batteries is ticked as the drone's own");
+
+      // The hand-added drone taken out, with its photo.
+      await js(`const { openWhoop } = await import("./views/garage.js"); openWhoop(${JSON.stringify(five.id)}, "build")`);
+      await until(js, `return Boolean(document.querySelector('[data-probe="garage forget drone"]'))`, 10);
+      await js(`document.querySelector('[data-probe="garage forget drone"]').click()`);
+      await pause(250);
+      await js(`[...document.querySelectorAll("#sheets .button")].find((one) => one.textContent === "Take it out").click()`);
+      await until(js, `return Boolean(document.querySelector('[data-probe="garage add open"]'))`, 10);
+      say(!library.garage.whoops[five.id] && !existsSync(join(library.garageFolder, "Photos", photoFile)), "a drone is taken out of the Garage, with its photo");
+    } finally {
+      shop.close();
+    }
+
     // A real log, when one is given, read and kept as it is; or every log in a folder, oldest first.
     const given = argument("--garage-log");
     const reals = !given ? [] : statSync(given).isDirectory()
@@ -1736,6 +1955,8 @@ async function garage(tools) {
     say(Boolean(notFlight), "a file that isn't there says so", notFlight ?? "");
     say(errors.length === before, "nothing went wrong in the window", errors.slice(before).join(" | "));
   } finally {
+    library.trash = realTrash;
+    if (readable) clipboard.writeText(pilotsClipboard);
     rmSync(folder, { recursive: true, force: true });
     await js(`await window.showForSnapshot("home")`);
   }

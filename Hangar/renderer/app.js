@@ -174,9 +174,9 @@ window.showForSnapshot = async (which) => {
     if (data?.summary.runs[0]) app.expanded.add(`${app.page.track}\n${data.summary.runs[0].name}`);
   } else if (name === "settings" || name === "guide" || name === "leaderboard" || name === "batteries" || name === "rates") open({ name });
   else if (name === "garage" || name === "garageread" || name === "garageflight" || name === "garagewhoop") {
-    // The Whoop Garage; "garageread:<log file>" with that log read and asking which whoop and pack,
-    // "garageflight:<flight>#<tab>" one kept flight on one of its tabs, "garagewhoop:<whoop>#<tab>"
-    // one whoop on one of its tabs.
+    // The Garage; "garageread:<log file>" with that log read and asking which drone and pack,
+    // "garageflight:<flight>#<tab>" one kept flight on one of its tabs, "garagewhoop:<drone>#<tab>"
+    // one drone on one of its tabs.
     const garage = await import("./views/garage.js");
     if (name === "garage") open({ name });
     else if (name === "garageread") await garage.openLog(detail);

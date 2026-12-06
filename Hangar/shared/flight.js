@@ -6,6 +6,7 @@
 
 import { readLogs } from "./blackbox.js";
 import { rateAt, centerOf } from "./rates.js";
+import { tuneOf, filterWords } from "./tune.js";
 
 // ---- Small maths
 
@@ -579,6 +580,8 @@ export function analyseLog(L) {
 export function headerFacts(h) {
   const pick = (k) => h[k] ?? null;
   const joined = (...parts) => parts.filter((part) => part !== null && part !== "").join(" ");
+  const tune = tuneOf(h);
+  const filters = filterWords(tune);
   return {
     firmware: pick("Firmware revision"), firmwareDate: pick("Firmware date"), board: pick("Board information"), craft: pick("Craft name") || null,
     uid: pick("DeviceUID"), looptimeUs: Number(pick("looptime")) || null, pidDenom: pick("pid_process_denom"),
@@ -588,14 +591,16 @@ export function headerFacts(h) {
     dMax: pick("d_max") ?? pick("d_min"), dMaxGain: pick("d_max_gain") ?? pick("d_min_gain"), ff: pick("ff_weight"),
     antiGravity: pick("anti_gravity_gain"), tpa: pick("tpa_rate") !== null ? `${pick("tpa_rate")}% from ${pick("tpa_breakpoint")}` : null,
     thrustLinear: pick("thrust_linear"), motorOutputLimit: pick("motor_output_limit"), dynIdle: pick("dyn_idle_min_rpm"),
-    gyroLpf1: joined(pick("gyro_lowpass_type"), pick("gyro_lowpass_hz"), pick("gyro_lowpass_dyn_hz") ? `dyn ${pick("gyro_lowpass_dyn_hz")}` : null),
-    gyroLpf2: joined(pick("gyro_lowpass2_type"), pick("gyro_lowpass2_hz")),
-    dtermLpf1: joined(pick("dterm_lpf1_type") ?? pick("dterm_filter_type"), pick("dterm_lpf1_static_hz") ?? pick("dterm_lpf_hz"), pick("dterm_lpf1_dyn_hz") ? `dyn ${pick("dterm_lpf1_dyn_hz")}` : null),
-    dtermLpf2: joined(pick("dterm_lpf2_type"), pick("dterm_lpf2_static_hz") ?? pick("dterm_lpf2_hz")),
+    // Betaflight 4.3 on names its filters as its CLI does; older ones as the first of each pair.
+    gyroLpf1: filters.gyroLpf1 ?? joined(pick("gyro_lowpass_type"), pick("gyro_lowpass_hz"), pick("gyro_lowpass_dyn_hz") ? `dyn ${pick("gyro_lowpass_dyn_hz")}` : null),
+    gyroLpf2: filters.gyroLpf2 ?? joined(pick("gyro_lowpass2_type"), pick("gyro_lowpass2_hz")),
+    dtermLpf1: filters.dtermLpf1 ?? joined(pick("dterm_filter_type"), pick("dterm_lpf_hz"), pick("dterm_lpf_dyn_hz") ? `dyn ${pick("dterm_lpf_dyn_hz")}` : null),
+    dtermLpf2: filters.dtermLpf2 ?? joined(pick("dterm_filter2_type"), pick("dterm_lpf2_hz")),
     dynNotch: pick("dyn_notch_count") !== null ? `${pick("dyn_notch_count")} notch${pick("dyn_notch_count") === "1" ? "" : "es"}, ${pick("dyn_notch_min_hz")}–${pick("dyn_notch_max_hz")} Hz` : null,
     rpmFilter: pick("rpm_filter_harmonics") !== null ? `${pick("rpm_filter_harmonics")} harmonics from ${pick("rpm_filter_min_hz")} Hz` : null,
     rates: ratesOf(h),
     simplified: Object.fromEntries(Object.entries(h).filter(([k]) => k.startsWith("simplified_"))),
+    tune,
   };
 }
 

@@ -61,7 +61,18 @@ class Writer {
   }
 }
 
-function header(vbat, { craft, uid }) {
+/** The tune a made-up log carries, as Betaflight 4.5 writes it; `tune` in sampleDump changes any line. */
+const sampleTune = {
+  rates_type: "3", rc_rates: "7,7,7", rc_expo: "0,0,0", rates: "67,67,67", rate_limits: "1998,1998,1998",
+  rollPID: "45,80,30", pitchPID: "47,84,34", yawPID: "45,80,0", d_min: "30,34,0", ff_weight: "120,125,120",
+  gyro_lpf1_type: "0", gyro_lpf1_static_hz: "0", gyro_lpf1_dyn_hz: "0,500", gyro_lpf2_type: "0", gyro_lpf2_static_hz: "500",
+  dterm_lpf1_type: "2", dterm_lpf1_static_hz: "75", dterm_lpf1_dyn_hz: "75,150", dterm_lpf2_type: "0", dterm_lpf2_static_hz: "150",
+  simplified_pids_mode: "1", simplified_master_multiplier: "100", simplified_pi_gain: "100", simplified_d_gain: "100",
+  simplified_dterm_filter: "1", simplified_dterm_filter_multiplier: "100", simplified_gyro_filter: "1", simplified_gyro_filter_multiplier: "100",
+};
+
+function header(vbat, { craft, uid, tune = {} }) {
+  const settings = { ...sampleTune, ...tune };
   return [
     "H Product:Blackbox flight data recorder by Nicholas Sherlock", "H Data version:2", "H I interval:32", "H P interval:1",
     "H Firmware type:Cleanflight", "H Firmware revision:Betaflight 4.5.1 (00000000) STM32F411", "H Board information:MADE MADEUPF411",
@@ -70,19 +81,18 @@ function header(vbat, { craft, uid }) {
     `H Field I encoding:${encI.join(",")}`, `H Field P predictor:${predP.join(",")}`, `H Field P encoding:${encP.join(",")}`,
     "H Field S name:flightModeFlags,stateFlags,failsafePhase,rxSignalReceived,rxFlightChannelsValid", "H Field S signed:0,0,0,0,0",
     "H Field S predictor:0,0,0,0,0", "H Field S encoding:1,1,7,9,9", "H minthrottle:1070", "H motorOutput:48,2047", `H vbatref:${vbat}`,
-    "H looptime:500", "H rates_type:3", "H rc_rates:7,7,7", "H rc_expo:0,0,0", "H rates:67,67,67", "H rate_limits:1998,1998,1998",
-    "H rollPID:45,80,30", "H pitchPID:47,84,34", "H yawPID:45,80,0", "H acc_1G:2048", "H motor_poles:12", "H debug_mode:0",
-    "H pid_process_denom:2", "H motor_pwm_protocol:6", "H dshot_bidir:1", "H motor_kv:1960", "H serialrx_provider:9", "H features:268698632",
-    "H simplified_dterm_filter_multiplier:100", "",
+    "H looptime:500", ...Object.entries(settings).map(([key, value]) => `H ${key}:${value}`), "H acc_1G:2048", "H motor_poles:12", "H debug_mode:0",
+    "H pid_process_denom:2", "H motor_pwm_protocol:6", "H dshot_bidir:1", "H motor_kv:1960", "H serialrx_provider:9", "H features:268698632", "",
   ].join("\n");
 }
 
 /**
  * A dump of `arms`, each `{ seconds, powerUp }` (arms with the same powerUp share one, its clock
  * running on; a new powerUp starts the clock again on a full pack). `rate` is frames a second.
- * `craft` and `uid` name the made-up whoop. Gives the dump's bytes.
+ * `craft` and `uid` name the made-up whoop, and `tune` changes header lines of its tune
+ * (`{ rollPID: "50,80,32" }`). Gives the dump's bytes.
  */
-export function sampleDump({ arms = [{ seconds: 20, powerUp: 0 }], rate = 1000, craft = "Test Whoop", uid = "MADEUP000000000000000001", seed = 11 } = {}) {
+export function sampleDump({ arms = [{ seconds: 20, powerUp: 0 }], rate = 1000, craft = "Test Whoop", uid = "MADEUP000000000000000001", seed = 11, tune = {} } = {}) {
   const w = new Writer();
   let next = seed;
   const rnd = () => { next = (next * 1103515245 + 12345) & 0x7fffffff; return next / 0x7fffffff; };
@@ -95,7 +105,7 @@ export function sampleDump({ arms = [{ seconds: 20, powerUp: 0 }], rate = 1000, 
       lastPowerUp = arm.powerUp;
     }
     const N = Math.round(arm.seconds * rate);
-    w.text(header(Math.round(pack * 100), { craft, uid }));
+    w.text(header(Math.round(pack * 100), { craft, uid, tune }));
     // The throttle: cruising, punches and chops, and the sticks moving each axis about.
     const thr = new Float64Array(N);
     for (let v = 0.4, i = 0; i < N;) {

@@ -12,28 +12,16 @@
 
 import { garageDefaults } from "./garage.js";
 import { median } from "./flight.js";
+import { partFieldsFor, allPartKeys, kindOf } from "./drone.js";
 
 const round1 = (v) => Math.round(v * 10) / 10;
 
 /** Where each motor sits on a quad X in Betaflight's order. */
 export const corners = ["back right", "front right", "back left", "front left"];
 
-/** The parts a whoop is built from, in the order they're shown. Those with `log` are filled in from
- *  the whoop's newest log until the pilot types over them. */
-export const partFields = [
-  { key: "frame", label: "Frame", hint: "65 mm, its make" },
-  { key: "motors", label: "Motors", hint: "0702 25000 KV, their make", log: true },
-  { key: "props", label: "Props", hint: "31 mm 3-blade, 1 mm shaft" },
-  { key: "board", label: "Board", hint: "the flight controller, ESCs and receiver in one", log: true },
-  { key: "escFirmware", label: "ESC firmware", hint: "Bluejay, 48 kHz" },
-  { key: "motorProtocol", label: "Motor protocol", log: true },
-  { key: "receiver", label: "Receiver", log: true },
-  { key: "video", label: "Camera and video", hint: "analog or HDZero, its camera and VTX" },
-  { key: "lead", label: "Battery lead", hint: "BT2.0, PH2.0" },
-  { key: "weight", label: "Weight, dry", hint: "21.4 g" },
-  { key: "firmware", label: "Betaflight", log: true },
-  { key: "loop", label: "Gyro and PID loop", log: true },
-];
+/** The parts a whoop is built from, in the order they're shown (shared/drone.js has every kind's).
+ *  Those with `log` are filled in from the whoop's newest log until the pilot types over them. */
+export const partFields = partFieldsFor("whoop");
 
 const protocols = ["PWM", "OneShot125", "OneShot42", "MultiShot", "Brushed", "DShot150", "DShot300", "DShot600"];
 const receivers = { 2: "SBUS", 7: "iBUS", 9: "CRSF (ExpressLRS or Crossfire)", 12: "FPort", 13: "SRXL2", 14: "Ghost" };
@@ -67,22 +55,32 @@ export function partsFromLog(facts) {
   return out;
 }
 
-/** A whoop's parts as shown: each field with what the pilot typed, or else what its log says. */
-export function partsOf(whoop, facts) {
+/**
+ * A drone's parts as shown, for its kind: each field with what the pilot typed, or else what its
+ * newest blackbox log or Betaflight backup says, whichever is newer (`logAt`, `backup.at`). Each has
+ * `from` ("log", "backup" or null), and `link`, where the pilot buys it.
+ */
+export function partsOf(whoop, facts, { backup = null, logAt = null } = {}) {
   const typed = whoop?.parts ?? {};
   const logged = partsFromLog(facts);
-  return partFields.map((field) => {
+  const backed = backup?.parts ?? {};
+  const backupFirst = Boolean(backup?.at) && (!facts || !logAt || backup.at > logAt);
+  return partFieldsFor(kindOf(whoop)).map((field) => {
     const own = String(typed[field.key] ?? "").trim();
     const fromLog = field.log ? logged[field.key] ?? null : null;
-    return { ...field, value: own || fromLog || "", fromLog: !own && Boolean(fromLog), logValue: fromLog };
+    const fromBackup = field.log ? backed[field.key] ?? null : null;
+    const [first, firstFrom, second, secondFrom] = backupFirst ? [fromBackup, "backup", fromLog, "log"] : [fromLog, "log", fromBackup, "backup"];
+    const filled = first ?? second ?? null;
+    const from = own || !filled ? null : first ? firstFrom : secondFrom;
+    return { ...field, value: own || filled || "", from, fromLog: from === "log", logValue: filled, link: whoop?.links?.[field.key] ?? null };
   });
 }
 
-/** The Garage with one of a whoop's parts typed; an empty one goes back to what the log says. */
+/** The Garage with one of a drone's parts typed; an empty one goes back to what its log says. */
 export function setPart(found, whoopId, key, value) {
   const garage = garageDefaults(found);
   const whoop = garage.whoops[whoopId];
-  if (!whoop || !partFields.some((field) => field.key === key)) return garage;
+  if (!whoop || !allPartKeys.has(key)) return garage;
   const parts = { ...(whoop.parts ?? {}) };
   const tidy = String(value ?? "").trim().slice(0, 120);
   if (tidy) parts[key] = tidy;
@@ -121,6 +119,31 @@ export function forgetChange(found, whoopId, changeId) {
   if (!whoop) return garage;
   garage.whoops[whoopId] = { ...whoop, changes: (whoop.changes ?? []).filter((change) => change.id !== changeId) };
   return garage;
+}
+
+/** The Garage with the feel to match set to one of a whoop's tunes (its settings), or none. */
+export function setFeel(found, whoopId, values, at = new Date().toISOString()) {
+  const garage = garageDefaults(found);
+  garage.feel = whoopId && garage.whoops[whoopId] && values && typeof values === "object" ? { whoop: whoopId, values, at } : null;
+  return garage;
+}
+
+/** The Garage with a `diff all` kept for a whoop: `{ id, at, file, version, craft, lines }`. */
+export function keepBackup(found, whoopId, backup) {
+  const garage = garageDefaults(found);
+  const whoop = garage.whoops[whoopId];
+  if (!whoop) return garage;
+  garage.whoops[whoopId] = { ...whoop, backups: [...(whoop.backups ?? []).filter((one) => one.id !== backup.id), backup].sort((a, b) => a.at.localeCompare(b.at)) };
+  return garage;
+}
+
+/** The Garage without one of a whoop's backups; gives the one taken out too. */
+export function forgetBackup(found, whoopId, backupId) {
+  const garage = garageDefaults(found);
+  const whoop = garage.whoops[whoopId];
+  const gone = whoop?.backups?.find((one) => one.id === backupId) ?? null;
+  if (whoop) garage.whoops[whoopId] = { ...whoop, backups: (whoop.backups ?? []).filter((one) => one.id !== backupId) };
+  return { garage, gone };
 }
 
 /** A whoop's changes, oldest first, each with the flights flown and the time in the air since. */

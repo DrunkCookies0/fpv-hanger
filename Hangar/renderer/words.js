@@ -47,8 +47,8 @@ export const tools = {
     summary: "Clip a flight, time its laps and add music, without a race series or an entry form.",
   },
   garage: {
-    title: "Whoop Garage", icon: "quad", soon: null,
-    summary: "Your whoops and every flight from their blackbox logs, each with its pack: the throttle and the pack's sag, the noise and the tune, and how much of the rates you use.",
+    title: "Garage", icon: "quad", soon: null,
+    summary: "Every drone you own, each with its own page: its parts and where to buy them at today's price, its rate profiles, radio and video, batteries, spares and wishlist; and every flight from its blackbox logs, with its tunes and health.",
   },
   upload: {
     title: "Upload", icon: "upload", soon: null,
@@ -141,7 +141,7 @@ export const suites = [
  *  two suites share a heading, as each has only one tool to open so far. */
 export const sideGroups = [
   { title: "RaceGOW", tools: ["videoCreator", "leaderboards"] },
-  { title: "Whoops", tools: ["garage"] },
+  { title: "Drones", tools: ["garage"] },
   { title: "Firmware & setup", tools: ["betaflight", "blackbox", "rates", "osdFont", "elrsFlasher", "elrsConfigurator"] },
   { title: "Radio", tools: ["edgetxCompanion", "radioBackups"] },
   { title: "Footage & batteries", tools: ["upload", "batteryTester"] },
@@ -193,13 +193,19 @@ export const readMeFor = (mac) => ({
       ],
     },
     {
-      title: "The Whoop Garage",
+      title: "The Garage",
       items: [
-        ["paragraph", "Betaflight's blackbox keeps a log of every flight on the flight controller. After a heat or a practice, plug the whoop in, open Betaflight, and in its Blackbox tab press Save flash to file. Open that file in the Whoop Garage, or drop it on the page."],
-        ["point", "A log holds every arm since the flash was last erased, across each pack you flew. The Garage splits it into power-ups, one pack each, and asks which whoop and which pack each was. A whoop already in the Garage is known by its flight controller. A pack whose number is in the file's name is picked for you."],
+        ["paragraph", "The Garage has every drone you own, whoops, cinewhoops, toothpicks and 5-inches, each with a page of its own. Press Add a drone, name it and say what kind it is. Add it from a Betaflight backup and its board, Betaflight, rate profiles, switches, receiver and video are filled in for you: in Betaflight's CLI tab, type diff all, press Return, then Save to file, and open that file when adding it, or drop it on the Garage's page. A dump works too, but holds only the profiles it was on."],
+        ["point", "Build lists what it's built from. Paste the shop's page for any part, and its price and whether it's in stock are read from the shop each time you open the drone's page; Check prices reads them again. A shop that sells several kinds on one page asks which one. A few shops don't let programs read their pages: the link still opens in your browser."],
+        ["point", "Rates shows each rate profile in its backup as curves, with the one flown in its newest log, to copy into Betaflight's CLI or open in Rates. Radio and video has what you type about its radio, receiver, video and goggles, with what its backup says: the receiver and video ports, the video channel, failsafe and which switch does what."],
+        ["point", "Batteries has the packs it flies, Betaflight's battery alarms, and which of your packs in Batteries are its own. Spares and wishlist keeps what's on the shelf for it, with − as you use one, and what to buy next with its price; Got it puts a bought one on the shelf."],
+        ["paragraph", "Betaflight's blackbox keeps a log of every flight on the flight controller. After a heat or a practice, plug the drone in, open Betaflight, and in its Blackbox tab press Save flash to file. Open that file in the Garage, or drop it on the page."],
+        ["point", "A log holds every arm since the flash was last erased, across each pack you flew. The Garage splits it into power-ups, one pack each, and asks which whoop and which pack each was. A drone already in the Garage is known by its flight controller, or by its craft name until its first log. A pack whose number is in the file's name is picked for you."],
         ["point", "Each flight shows how long it flew, the throttle, the pack's sag, the motors' noise and how the whoop follows the sticks, how much of the rates you use, and anything alarming. What it says is worst first: orange to look at now, yellow worth knowing, green fine."],
-        ["point", "Kept, the log goes in your library's Whoop Garage folder, so a library in Google Drive has it on both computers. Erase the flash in Betaflight once it is kept, so the next log holds only new flights."],
-        ["point", "Each whoop has its own page. Build lists what it's built from: the board, Betaflight, the motor protocol and the receiver come from its log, and you type the rest. Note each change you make, like new props or a motor swapped, with the day you made it."],
+        ["point", "Kept, the log goes in your library's Garage folder, called Whoop Garage, so a library in Google Drive has it on both computers, with each drone's backups and photo. Erase the flash in Betaflight once it is kept, so the next log holds only new flights."],
+        ["point", "A whoop's Tune tab has each tune its logs carry, newest flown first: what changed from the tune before, in Betaflight's own words, and how it flew against the last one flown enough to say, by overshoot, delay, buzz and propwash. Copy for the CLI puts every setting of the tune flying now on the clipboard; Go back to this one puts only what differs. Paste them into Betaflight's CLI tab and press Return."],
+        ["point", "Make one tune the feel to match, usually the race whoop's, and every other whoop's Tune tab sets itself beside it, says what to try, and copies its rates across. A full backup keeps Betaflight's diff all with the whoop, for the modes, ports and OSD a log doesn't carry, and says whether it still holds the tune it flies now."],
+        ["point", "On Build, note each change you make, like new props or a motor swapped, with the day you made it."],
         ["point", "Health compares the whoop with itself, once it has about five flights of ten seconds or more. It follows how much of the work each motor does and how much each one buzzes, flight by flight, and says when one moves: one motor working harder is usually its prop, the back pair the pack sitting further back, one diagonal the props or a crooked motor. After a change you noted, it compares the flights since with the ones before."],
       ],
     },

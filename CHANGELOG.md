@@ -2,6 +2,21 @@
 
 Versions are `0.MINOR.PATCH` while the app is young. The middle number goes up when something is added or the way you use the app changes. The last number goes up for fixes only. The number lives in the `VERSION` file.
 
+## v0.35.0 (6 December 2026)
+
+- **The Garage, for every drone you own.** The Whoop Garage is now the Garage, under Drones in the sidebar, and holds whoops, cinewhoops, toothpicks, 5-inch quads and anything else. Each drone has its own page, the hangar inside the Hangar. **Add a drone** by hand, from its Betaflight backup (diff all or dump, opened or dropped on the page), or from its first blackbox log. A backup fills in its name, board, Betaflight version, receiver and motor protocol, and the drone it came from is known again by its flight controller, so the same quad isn't added twice.
+- **Build**: what it's built from, part by part, with the parts a 5-inch has that a whoop doesn't (ESC, antennas). Give each part the link to the shop's page where you'd buy another, and the price and whether it's in stock are read from the shop each time you open the page, or when you press **Check prices**. A part sold in several kinds (props in two colours, motors in two KV) lets you pick yours. The total of everything priced is at the bottom. Some shops won't let a program read their page (GetFPV is one): the page says so, keeps the last price it found, and the link still opens in your browser. Add a photo of the drone, and other parts that aren't on the list.
+- **Rates**: every rate profile in its backup, as curves and the numbers Betaflight shows, with which one the backup was on and which one its newest log flew. **Copy for the CLI** puts a profile's lines on the clipboard, and **Open in Rates** takes it to the Rates page.
+- **Radio and video**: your radio model (named from your radio's newest backup), the link, video system, channel and goggles, and from its backup the receiver and its port, the video port, the failsafe and which switch does what, drawn as where each mode sits on its switch.
+- **Batteries**: the packs it flies, ticked from your packs in Batteries, each with its RACE, FUN or RETIRE status, and the ones flown on it in its logs. Betaflight's battery settings from its backup are shown, and if it counts against a different pack size from the one you fly, the CLI line to fix it.
+- **Spares and wishlist**: what you have on the shelf for it, counted down as you use them, and what to buy next with its shop's page, price and stock. **Got it** moves a wishlist item onto the shelf.
+- **Each drone's page has a Tune tab.** Every blackbox log carries the tune it flew, so each change of tune is noticed by itself: the tunes are listed newest flown first, each with what changed from the one before in Betaflight's own words (Damping 1.00 → 1.10, Roll rate 290 → 350 °/s), and how it flew against the last tune flown enough to say: overshoot, delay, motor buzz and propwash.
+- **Copy for the CLI** puts every setting of the tune it flies now on the clipboard, ready to paste into Betaflight's CLI tab, and **Go back to this one** only what differs from an older tune.
+- **The feel to match**: make one tune, usually the race whoop's, the one the others should answer the sticks like. Every other drone's Tune tab sets itself beside it, says what differs and what to try, and copies its rates across.
+- **A full backup**: paste Betaflight's diff all, or open one saved from the CLI tab, and it is kept with the drone in your library, for the modes, ports and OSD a log doesn't carry. It says whether it still holds the tune the drone flies now, and copies it back ending with save.
+- A flight's Tune tab now names its gyro filters on Betaflight 4.3 and newer, and logs kept before this version have their tunes read from their files.
+- Photos and backups go in the Whoop Garage folder in your library, as logs do, so they're on both computers with a library in Google Drive. The prices last found are kept on each computer, not in the library. Reading a price asks the shop for its page as a browser would and sends nothing of yours.
+
 ## v0.34.0 (19 November 2026)
 
 - **Each whoop's page in the Whoop Garage has two new tabs, Build and Health,** beside its flights.

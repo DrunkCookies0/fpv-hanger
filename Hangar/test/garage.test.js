@@ -19,8 +19,8 @@ function twoPowerUps() {
 }
 
 test("an empty or broken index is a Garage with nothing in it", () => {
-  assert.deepEqual(garageDefaults(null), { whoops: {}, logs: {}, flights: {} });
-  assert.deepEqual(garageDefaults({ whoops: [], logs: "x" }), { whoops: {}, logs: {}, flights: {} });
+  assert.deepEqual(garageDefaults(null), { whoops: {}, logs: {}, flights: {}, feel: null });
+  assert.deepEqual(garageDefaults({ whoops: [], logs: "x", feel: { whoop: 3 } }), { whoops: {}, logs: {}, flights: {}, feel: null });
 });
 
 test("a log is kept with its whoop, and each kept arm a flight with its pack", () => {
@@ -87,8 +87,8 @@ test("taking flights out: the log goes once none of its flights is left", () => 
 
 test("a whoop is renamed, but not to another whoop's name", () => {
   let garage = keepLog(twoPowerUps(), { log: { id: "bbbb", file: "b.bbl", size: 1 }, powerUps: [{ whoop: { id: "w-uid2", name: "Moth", uid: "uid2" }, pack: null, what: "", logs: [{ index: 0 }] }] }, now);
-  assert.equal(renameWhoop(garage, "w-uid2", "blue comet").problem, "Another whoop is called blue comet.");
-  assert.equal(renameWhoop(garage, "w-uid2", "  ").problem, "Give the whoop a name.");
+  assert.equal(renameWhoop(garage, "w-uid2", "blue comet").problem, "Another drone is called blue comet.");
+  assert.equal(renameWhoop(garage, "w-uid2", "  ").problem, "Give the drone a name.");
   garage = renameWhoop(garage, "w-uid2", "Night Owl").garage;
   assert.equal(garage.whoops["w-uid2"].name, "Night Owl");
 });

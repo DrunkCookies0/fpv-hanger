@@ -481,5 +481,11 @@ export function readLogs(bytes) {
   return splitLogs(view).map(([start, end], i) => parseLog(view, start, end, i));
 }
 
+/** Each log's header alone, in order, without reading its frames: quick, for what a header says. */
+export function readHeaders(bytes) {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  return splitLogs(view).map(([start, end], index) => ({ index, hdr: parseHeader(view, start, end).header }));
+}
+
 /** Whether some bytes look like a blackbox dump at all. */
 export const isBlackbox = (bytes) => find(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), PRODUCT) >= 0;
