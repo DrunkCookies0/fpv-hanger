@@ -19,7 +19,7 @@ import { readRates } from "../shared/rates.js";
 import { checkedLink } from "../shared/prices.js";
 import { backupsFolder as radioBackupsFolder } from "./radio.js";
 import { healthRow, setPart, noteChange, forgetChange, changeTime, setFeel, keepBackup, forgetBackup } from "../shared/whoop.js";
-import { summaryOf, shortFlight } from "../shared/flight.js";
+import { summaryOf, shortFlight, showsTrouble } from "../shared/flight.js";
 import { readHeaders } from "../shared/blackbox.js";
 import { tuneOf, feelRow, signatureOf, readDiffAll } from "../shared/tune.js";
 
@@ -97,7 +97,7 @@ export function makeGarage({ library, window, tell }) {
         tune = tunes.findIndex((one) => one.mark === mark);
         if (tune === -1) tune = tunes.push({ mark, values: found.tune }) - 1;
       }
-      rows.push({ ...found.flight, id: flight.id, at: flight.savedAt ?? flight.keptAt, what: flight.what, pack: flight.pack, tune, firmware: found.facts?.firmware ?? null, feel: found.feel });
+      rows.push({ ...found.flight, id: flight.id, log: flight.log, at: flight.savedAt ?? flight.keptAt, what: flight.what, pack: flight.pack, tune, firmware: found.facts?.firmware ?? null, feel: found.feel });
     }
     return { rows, facts };
   };
@@ -327,7 +327,8 @@ export function makeGarage({ library, window, tell }) {
               const usable = Boolean(log.flight) && !log.flight.tooShort && !log.flight.missing;
               return {
                 index: log.index, frames: log.frames, usable, summary, spark: sparkOf(log.flight),
-                keep: usable && (log.flight.flyingSeconds ?? 0) >= shortFlight,
+                // A short arm is left out, unless a motor didn't spin or it wouldn't take off.
+                keep: usable && ((log.flight.flyingSeconds ?? 0) >= shortFlight || showsTrouble(log.flight)),
               };
             }),
           };

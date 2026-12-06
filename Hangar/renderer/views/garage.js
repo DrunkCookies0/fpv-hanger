@@ -403,7 +403,7 @@ export function readPage() {
     h("div.row.tight",
       primary(count === 0 ? "Keep none" : count === 1 ? "Keep 1 flight" : `Keep ${count} flights`, keep, { disabled: count === 0, probe: "garage keep" }),
       secondary("Cancel", () => { kept.reading = null; go({ name: "garage" }); render(); })),
-    h("p.small.dim", "Short arms, a hop on the bench or a crash at take-off, are left unticked. Once these are kept, erase the flash in Betaflight's Blackbox tab, so the next log holds only new flights."),
+    h("p.small.dim", "Short arms, a hop on the bench or a crash at take-off, are left unticked, unless a motor didn't spin or the whoop wouldn't take off: those are kept for its Health. Once these are kept, erase the flash in Betaflight's Blackbox tab, so the next log holds only new flights."),
   )));
 }
 

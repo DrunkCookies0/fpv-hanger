@@ -1939,6 +1939,38 @@ async function garage(tools) {
       shop.close();
     }
 
+    // A whoop whose motor 2 won't start: a flight, a hop, then three short arms with motor 2 still,
+    // one a runaway takeoff and one in turtle mode. Those three are ticked however short, its
+    // Flights tab says so of each, and its Health names the motor, where it sits and the arms.
+    const stuckLog = join(folder, "motor-two.bbl");
+    writeFileSync(stuckLog, sampleDump({
+      erpm: true, seed: 41, craft: "Stuck Whoop", uid: "MADEUP000000000000000003",
+      arms: [{ seconds: 15, powerUp: 0 }, { seconds: 2, powerUp: 0 }, { seconds: 2, powerUp: 0, still: 1 }, { seconds: 1.5, powerUp: 0, still: 1, disarm: 6 }, { seconds: 1, powerUp: 0, turtle: true, still: 1, disarm: 10 }],
+    }));
+    await js(`const { openLog } = await import("./views/garage.js"); await openLog(${JSON.stringify(stuckLog)})`);
+    await until(js, `return Boolean(document.querySelector('[data-probe="garage powerup 0"]'))`, 20);
+    const stuckArms = await js(`return [...document.querySelectorAll('[data-probe^="garage arm "]')].map((one) => ({ on: one.querySelector("input").checked, says: one.querySelector(".garage-says")?.textContent ?? "" }))`);
+    say(stuckArms.map((one) => one.on).join(",") === "true,false,true,true,true" && stuckArms.slice(2).every((one) => /^Motor 2 \(front right\) didn't spin/.test(one.says)),
+      "arms where a motor didn't spin are ticked however short, and say so", stuckArms.map((one) => `${one.on ? "✓" : "–"} ${one.says.slice(0, 40)}`).join(" | "));
+    await js(`document.querySelector('[data-probe="garage keep"]').click()`);
+    await until(js, `return !document.querySelector('[data-probe="garage keep"]')`, 10);
+    const stuckId = Object.keys(library.garage.whoops).find((id) => library.garage.whoops[id].uid === "MADEUP000000000000000003");
+    await js(`const { openWhoop } = await import("./views/garage.js"); openWhoop(${JSON.stringify(stuckId)}, "flights")`);
+    await until(js, `return document.querySelectorAll('[data-probe^="garage flight "]').length === 4`, 10);
+    const stuckFlights = await js(`return [...document.querySelectorAll('[data-probe^="garage flight "] .garage-says')].map((one) => one.textContent)`);
+    say(stuckFlights.filter((text) => /^Motor 2 \(front right\) didn't spin/.test(text)).length === 3, "a drone's Flights tab says which flights a motor didn't spin in", stuckFlights.map((text) => text.slice(0, 50)).join(" | "));
+    await js(`document.querySelector('[data-probe="garage whoop tab health"]').click()`);
+    await until(js, `return document.querySelectorAll(".garage-checks li").length > 0`, 10);
+    const stuckHealth = await js(`return [...document.querySelectorAll(".garage-checks li")].map((one) => ({ text: one.textContent }))`);
+    const stuckCheck = stuckHealth.find((one) => /didn't spin/.test(one.text));
+    say(Boolean(stuckCheck) && stuckHealth[0] === stuckCheck && /^Motor 2 \(front right\) didn't spin in 3 arms: 3–5 on \d+ \w{3}\./.test(stuckCheck.text) && /runaway takeoff protection disarmed it in arm 4/.test(stuckCheck.text) && /Motor 2 is front right in Betaflight's usual order/.test(stuckCheck.text),
+      "a drone's Health names a motor that didn't spin, where it sits and the arms, first", stuckCheck?.text.slice(0, 220) ?? stuckHealth.map((one) => one.text.slice(0, 80)).join(" | "));
+    await js(`document.querySelector('[data-probe="garage forget drone"]').click()`);
+    await pause(250);
+    await js(`[...document.querySelectorAll("#sheets .button")].find((one) => one.textContent === "Take it out").click()`);
+    await until(js, `return Boolean(document.querySelector('[data-probe="garage add open"]'))`, 10);
+    say(!library.garage.whoops[stuckId], "the whoop with the still motor is taken out again");
+
     // A real log, when one is given, read and kept as it is; or every log in a folder, oldest first.
     const given = argument("--garage-log");
     const reals = !given ? [] : statSync(given).isDirectory()

@@ -11,13 +11,13 @@
 // page or a file, so it can be tested by itself.
 
 import { garageDefaults } from "./garage.js";
-import { median } from "./flight.js";
+import { median, corners, motorName, rpmWords } from "./flight.js";
 import { partFieldsFor, allPartKeys, kindOf } from "./drone.js";
 
 const round1 = (v) => Math.round(v * 10) / 10;
 
 /** Where each motor sits on a quad X in Betaflight's order. */
-export const corners = ["back right", "front right", "back left", "front left"];
+export { corners };
 
 /** The parts a whoop is built from, in the order they're shown (shared/drone.js has every kind's).
  *  Those with `log` are filled in from the whoop's newest log until the pilot types over them. */
@@ -176,12 +176,18 @@ export function shareOf(meanPct) {
 export function healthRow(record, f) {
   const buzz = f?.motors?.hfNoisePct;
   return {
-    id: record.id, at: record.savedAt ?? record.keptAt ?? null, index: record.index ?? 0, what: record.what ?? "", pack: record.pack ?? null,
+    id: record.id, log: record.log ?? null, at: record.savedAt ?? record.keptAt ?? null, index: record.index ?? 0, what: record.what ?? "", pack: record.pack ?? null,
     flyingSeconds: f?.flyingSeconds ?? 0, share: shareOf(f?.motors?.meanPct),
     buzz: Array.isArray(buzz) && buzz.length === 4 && buzz.every(Number.isFinite) ? buzz : null,
     // A motor held at full while the others weren't. (A motor's speed collapsing once is left out:
     // the pilot's own logs had one in a flight in four, from props hitting gates.)
     pinned: f?.motors?.singlePinnedEvents ?? 0,
+    // Motors that stayed still while told to spin, those seen turning, and a runaway takeoff disarm.
+    still: (f?.erpm?.still ?? []).map((one) => one.motor),
+    stillAt: f?.erpm?.still ?? [],
+    spun: Array.isArray(f?.erpm?.spun) ? f.erpm.spun : null,
+    runaway: (f?.disarmCodes ?? []).includes(6),
+    motorCount: f?.motors?.count ?? 4,
   };
 }
 
@@ -265,6 +271,140 @@ function shapeWords(shape, then, now) {
   };
 }
 
+// ---- A motor that won't spin, and a whoop that wouldn't take off
+
+const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** A day in words, as "6 Dec". */
+const dayWords = (at) => {
+  const day = new Date(at);
+  return Number.isNaN(day.getTime()) ? "" : `${day.getDate()} ${months[day.getMonth()]}`;
+};
+/** "a", "a and b", "a, b and c". */
+const listWords = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+const logOf = (row) => row.log ?? row.at;
+
+/**
+ * Some arms in words, log by log, as "arms 25–50 on 6 Dec" or "arm 3 on 13 Nov": arms in a row
+ * are one run, unless an arm kept between them went the other way. `all` is every arm, in order.
+ */
+export function armsWords(picked, all) {
+  const chosen = new Set(picked);
+  const logs = [...new Set(picked.map(logOf))];
+  let single = picked.length === 1;
+  const parts = logs.map((log) => {
+    const runs = [];
+    let run = null;
+    for (const row of all.filter((one) => logOf(one) === log)) {
+      if (!chosen.has(row)) run = null;
+      else if (run) run.last = row;
+      else runs.push((run = { first: row, last: row }));
+    }
+    if (runs.length > 1 || runs.some((one) => one.first !== one.last)) single = false;
+    const at = picked.find((row) => logOf(row) === log)?.at;
+    // Two arms in a row are "31 and 32", more "25–50".
+    const words = runs.flatMap((one) => {
+      const [a, b] = [one.first.index + 1, one.last.index + 1];
+      return a === b ? [`${a}`] : b === a + 1 ? [`${a}`, `${b}`] : [`${a}–${b}`];
+    });
+    return `${listWords(words)}${at ? ` on ${dayWords(at)}` : ""}`;
+  });
+  return `${single ? "arm" : "arms"} ${parts.join("; ")}`;
+}
+
+/** Five flights since, each with the motor turning, and a motor that didn't spin is let go; or,
+ *  between two logs, the times it stayed still are told apart. */
+const settledAfter = 5;
+
+/**
+ * A motor that stayed still while Betaflight asked it to spin, arm by arm (shared/flight.js says
+ * when one didn't), and runaway takeoff disarms: what to check about each, `{ level, title, why,
+ * steps }`. A motor that didn't spin is a warn, even when it spins again afterwards, as one that
+ * won't start does it on and off before it stops for good (one of the pilot's whoops did for a
+ * session, then stopped two days later). Once a change is noted after its last still arm and it spins since, it
+ * is said to spin again; after five flights of it spinning it is let go. In one log, every arm it
+ * stayed still in is named; earlier logs' are named as having done it before, when it spun in five
+ * flights between. Runaway takeoff disarms in its arms are what it caused; any others are a warn
+ * while the whoop hasn't flown since, and a note when they keep happening.
+ */
+export function stillChecks(rows, changes = []) {
+  const ordered = [...rows].sort(byTime);
+  const place = new Map(ordered.map((row, i) => [row, i]));
+  const flown = (row) => row.flyingSeconds >= healthMinimum;
+  const out = [];
+  const explained = new Set();
+  const motors = [...new Set(ordered.flatMap((row) => row.still ?? []))].sort((a, b) => a - b);
+  for (const k of motors) {
+    // Each time it stayed still: its arms, until a later log after it spun in five flights.
+    const episodes = [];
+    let current = null, cleared = 0;
+    for (const row of ordered) {
+      if ((row.still ?? []).includes(k)) {
+        if (!current || (cleared >= settledAfter && logOf(row) !== logOf(current.rows.at(-1)))) episodes.push((current = { rows: [] }));
+        current.rows.push(row);
+        cleared = 0;
+      } else if (current && row.spun?.[k] && flown(row)) cleared += 1;
+    }
+    const latest = episodes.at(-1);
+    const first = latest.rows[0], last = latest.rows.at(-1);
+    const after = ordered.slice(place.get(last) + 1);
+    const spunAfter = after.filter((row) => row.spun?.[k]);
+    if (spunAfter.filter(flown).length >= settledAfter) continue;
+    const runaways = ordered.filter((row) => row.runaway && place.get(row) >= place.get(first) && place.get(row) <= place.get(last));
+    for (const row of runaways) explained.add(row);
+
+    const n = k + 1;
+    const name = motorName(k, last.motorCount ?? 4);
+    const count = latest.rows.length;
+    const where = armsWords(latest.rows, ordered);
+    const told = latest.rows.map((row) => (row.stillAt ?? []).find((one) => one.motor === k)).filter(Boolean);
+    const rpm = median(told.map((one) => one.rpm));
+    const top = Math.max(0, ...told.map((one) => one.topPct ?? 0));
+    const again = spunAfter[0];
+    // A change noted after its last still arm: what the pilot did about it. Arms of one log share
+    // its time, so those after the last still arm are taken as flown since the change.
+    const change = [...changes].sort((a, b) => a.at.localeCompare(b.at)).filter((one) => one.at > last.at).at(-1) ?? null;
+    const what = `${name} didn't spin in ${count === 1 ? where : `${count} arms: ${where.replace(/^arms? /, "")}`}`;
+    if (change && again) {
+      out.push({ level: "good", title: `Since “${change.text}”, motor ${n} spins again. ${what}.`, why: null, steps: [] });
+      continue;
+    }
+    if (change) {
+      out.push({ level: "note", title: `${what}. Fly a pack since “${change.text}” to see that it spins.`, why: null, steps: [] });
+      continue;
+    }
+    const earlier = episodes.slice(0, -1).flatMap((one) => one.rows);
+    const sameLog = again && logOf(again) === logOf(last);
+    out.push({
+      level: "warn",
+      title: `${what}.${again ? ` It spins again from arm ${again.index + 1}${sameLog ? "" : ` on ${dayWords(again.at)}`}.` : ""}`,
+      why: [
+        `It stayed at about ${Number.isFinite(rpm) ? rpmWords(rpm) : "a few hundred"} RPM while the others turned${top >= 20 ? `, even told to go to ${top}%` : ""}. A motor that won't start has hair or grit round its shaft, a worn bearing, a broken winding, or a bad wire or joint at the board.`,
+        again ? "If you fixed it, note what you did on the Build tab: one that starts again by itself often stops again." : null,
+        runaways.length ? `It couldn't take off: runaway takeoff protection disarmed it in ${armsWords(runaways, ordered)}.` : null,
+        earlier.length ? `It did this before too, in ${armsWords(earlier, ordered)}.` : null,
+        (last.motorCount ?? 4) === 4 ? `Motor ${n} is ${corners[k]} in Betaflight's usual order; its Motors tab shows which is which.` : null,
+      ].filter(Boolean).join(" "),
+      steps: [
+        `Take prop ${n} off and turn motor ${n} by hand: it should turn as freely and smoothly as the others.`,
+        "Look for hair or grit round its shaft, and at its three wires where they join the board.",
+        "If it still sticks or grinds, put a new motor in, note it on the Build tab, and fly a pack.",
+      ],
+    });
+  }
+
+  // Runaway takeoff disarms no motor explains.
+  const loose = ordered.filter((row) => row.runaway && !explained.has(row));
+  const lastFlown = ordered.findLastIndex(flown);
+  const notSince = loose.filter((row) => place.get(row) > lastFlown);
+  const flownAt = ordered.map((row, i) => (flown(row) ? i : -1)).filter((i) => i >= 0);
+  const lately = loose.filter((row) => place.get(row) >= (flownAt.length >= 5 ? flownAt.at(-5) : 0));
+  const why = "Betaflight disarms when the motors spin up but the whoop doesn't climb, or turns hard the wrong way, as it tries to take off.";
+  const steps = ["Check each prop is on its own motor and the right way up.", "With the props off, spin each motor in Betaflight's Motors tab: all four should turn, each the way the picture there shows.", "Arm it on level ground, with nothing touching the props."];
+  if (notSince.length) out.push({ level: "warn", title: `It wouldn't take off: runaway takeoff protection disarmed it in ${armsWords(notSince, ordered)}, and it hasn't flown since.`, why, steps });
+  else if (lately.length >= 2) out.push({ level: "note", title: `Runaway takeoff protection disarmed it ${lately.length} times lately: ${armsWords(lately, ordered)}.`, why, steps });
+  return out;
+}
+
 /**
  * Which flights to compare: the last three against the ones before them since the newest change,
  * or, when there are only a few since it, those against the flights before it. `{ kind, change,
@@ -303,6 +443,10 @@ export function healthOf(rows, changes = []) {
   const thenBuzz = compare ? motorsOf(compare.then, (row) => row.buzz) : null;
   const lean = (shares) => Math.max(...shares.map((v) => Math.abs(v - 25)));
   let described = null;
+
+  // A motor that stayed still while told to spin, and a whoop that wouldn't take off: every arm
+  // counts here, however short, as a motor that won't start leaves only short arms.
+  checks.push(...stillChecks(rows, changes));
 
   if (compare && thenShare.every(Number.isFinite) && nowShare.every(Number.isFinite)) {
     const d = nowShare.map((v, k) => round1(v - thenShare[k]));

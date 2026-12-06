@@ -2,6 +2,13 @@
 
 Versions are `0.MINOR.PATCH` while the app is young. The middle number goes up when something is added or the way you use the app changes. The last number goes up for fixes only. The number lives in the `VERSION` file.
 
+## v0.36.0 (6 December 2026)
+
+- **Health now catches a motor that won't spin.** Every arm in a log, however short, is checked for a motor that stays still while Betaflight tells it to spin, from the motor speeds a log keeps with bidirectional DShot. A drone's Health tab names the motor, where it sits on the quad and the arms it stayed still in, and says when it spins again. It keeps saying so until you note what you did about it on the Build tab and it spins, or until it has spun through five flights. A prop strike or a crash that stops a motor for a moment doesn't count, and nor do the two motors turtle mode leaves still.
+- Each flight a motor didn't spin in says so in its drone's Flights tab, and those arms are ticked to keep when you read a log, however short, so Health sees them.
+- **Runaway takeoff disarms** are on Health too. When a motor that didn't spin caused them, they're named with it; any others say the drone wouldn't take off, with what to check, until it flies again.
+- Logs read before this version are checked once you read them again.
+
 ## v0.35.0 (6 December 2026)
 
 - **The Garage, for every drone you own.** The Whoop Garage is now the Garage, under Drones in the sidebar, and holds whoops, cinewhoops, toothpicks, 5-inch quads and anything else. Each drone has its own page, the hangar inside the Hangar. **Add a drone** by hand, from its Betaflight backup (diff all or dump, opened or dropped on the page), or from its first blackbox log. A backup fills in its name, board, Betaflight version, receiver and motor protocol, and the drone it came from is known again by its flight controller, so the same quad isn't added twice.

@@ -207,6 +207,7 @@ export const readMeFor = (mac) => ({
         ["point", "Make one tune the feel to match, usually the race whoop's, and every other whoop's Tune tab sets itself beside it, says what to try, and copies its rates across. A full backup keeps Betaflight's diff all with the whoop, for the modes, ports and OSD a log doesn't carry, and says whether it still holds the tune it flies now."],
         ["point", "On Build, note each change you make, like new props or a motor swapped, with the day you made it."],
         ["point", "Health compares the whoop with itself, once it has about five flights of ten seconds or more. It follows how much of the work each motor does and how much each one buzzes, flight by flight, and says when one moves: one motor working harder is usually its prop, the back pair the pack sitting further back, one diagonal the props or a crooked motor. After a change you noted, it compares the flights since with the ones before."],
+        ["point", "Health also watches every arm, however short, for a motor that stays still while Betaflight tells it to spin, from the motor speeds a log keeps with bidirectional DShot, and for runaway takeoff disarms. It names the motor, where it sits and the arms, and keeps saying so until you note what you did on Build and it spins, or it has spun through five flights. Those arms are ticked to keep when a log is read."],
       ],
     },
     {

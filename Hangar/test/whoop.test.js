@@ -6,7 +6,7 @@ import { sampleDump } from "../main/samplelog.js";
 import { readLogs } from "../shared/blackbox.js";
 import { headerFacts } from "../shared/flight.js";
 import { keepLog, garageDefaults } from "../shared/garage.js";
-import { partsFromLog, partsOf, setPart, noteChange, forgetChange, changeTime, changesWithTime, shareOf, healthRow, shapeOf, healthOf, comparisonOf } from "../shared/whoop.js";
+import { partsFromLog, partsOf, setPart, noteChange, forgetChange, changeTime, changesWithTime, shareOf, healthRow, shapeOf, healthOf, comparisonOf, stillChecks, armsWords } from "../shared/whoop.js";
 
 const now = "2026-11-19T20:00:00.000Z";
 const garage = () => keepLog(garageDefaults(null), {
@@ -152,4 +152,99 @@ test("which flights are compared", () => {
   assert.equal(compare.kind, "change");
   assert.deepEqual(compare.then.map((row) => row.id), ["f5", "f6", "f7", "f8", "f9"]);
   assert.deepEqual(compare.now.map((row) => row.id), ["f10", "f11", "f12"]);
+});
+
+// ---- A motor that won't spin, and a whoop that wouldn't take off. Made-up logs shaped like the
+// pilot's: one arm per row, the arms of a log sharing its day.
+
+/** An arm of log `log`, flown on November `date`: `still` motors, a runaway disarm, seconds in the air. */
+const arm = (log, date, number, { still = [], runaway = false, air = 12, spun = null } = {}) => ({
+  id: `${log}-${number - 1}`, log, at: day(date), index: number - 1, flyingSeconds: air, share: air >= 10 ? [25, 25, 25, 25] : null, buzz: [2, 2, 2, 2], pinned: 0,
+  still, stillAt: still.map((motor) => ({ motor, how: "slow", seconds: 1, rpm: 220, others: 7500, topPct: 80 })),
+  spun: spun ?? [0, 1, 2, 3].map((k) => !still.includes(k)), runaway, motorCount: 4,
+});
+const arms = (log, date, from, to, opts = {}) => Array.from({ length: to - from + 1 }, (_, i) => arm(log, date, from + i, typeof opts === "function" ? opts(from + i) : opts));
+// The flash read on 6 December, as a made-up whoop's: motor 2 still in arms 25–50, two of them
+// runaway takeoff disarms, a hover in arm 52. Arm 51 was short and isn't kept.
+const flash = () => [
+  ...arms("flash", 6, 1, 24, (n) => ({ air: n % 3 === 0 ? 4 : 30 })),
+  ...arms("flash", 6, 25, 50, (n) => ({ still: [1], air: 1, runaway: n === 31 || n === 32 })),
+  arm("flash", 6, 52, { air: 14 }),
+];
+
+test("a motor that didn't spin is a warn, with the arms it covers and where the motor sits", () => {
+  const health = healthOf(flash());
+  const check = health.checks[0];
+  assert.equal(check.level, "warn");
+  assert.equal(check.title, "Motor 2 (front right) didn't spin in 26 arms: 25–50 on 6 Nov. It spins again from arm 52.");
+  assert.match(check.why, /^It stayed at about 220 RPM while the others turned, even told to go to 80%\./);
+  assert.match(check.why, /runaway takeoff protection disarmed it in arms 31 and 32 on 6 Nov\./);
+  assert.match(check.why, /If you fixed it, note what you did on the Build tab/);
+  assert.match(check.why, /Motor 2 is front right in Betaflight's usual order/);
+  assert.match(check.steps.join(" "), /Take prop 2 off and turn motor 2 by hand/);
+  // The runaway disarms are what it caused, so they aren't said again by themselves.
+  assert.equal(health.checks.filter((one) => /runaway|take off/.test(one.title)).length, 0);
+  // Still in the newest arm: no "spins again".
+  assert.equal(stillChecks(flash().slice(0, -1))[0].title, "Motor 2 (front right) didn't spin in 26 arms: 25–50 on 6 Nov.");
+});
+
+test("the arms a motor stayed still in, as runs, log by log", () => {
+  const rows = [...arms("a", 4, 1, 10, (n) => ({ still: [2, 3, 4, 5, 6, 7, 8].includes(n) ? [1] : [] })), ...arms("b", 6, 1, 3, { still: [1] })];
+  const picked = rows.filter((row) => row.still.length);
+  assert.equal(armsWords(picked, rows), "arms 2–8 on 4 Nov; 1–3 on 6 Nov");
+  assert.equal(armsWords([rows[2]], rows), "arm 3 on 4 Nov");
+  assert.equal(armsWords([rows[1], rows[2]], rows), "arms 2 and 3 on 4 Nov");
+  // An arm not kept doesn't break a run; one kept that went the other way does.
+  const kept = rows.filter((row) => row.index !== 4);
+  assert.equal(armsWords(picked.filter((row) => row.index !== 4), kept), "arms 2–8 on 4 Nov; 1–3 on 6 Nov");
+  const broken = rows.map((row) => (row.log === "a" && row.index === 4 ? { ...row, still: [] } : row));
+  assert.equal(armsWords(broken.filter((row) => row.still.length), broken), "arms 2–4 and 6–8 on 4 Nov; 1–3 on 6 Nov");
+});
+
+test("one log names every arm it stayed still in; an earlier log, after five good flights, did it before", () => {
+  // A session where motor 2 didn't start in arms 2–8, 14 and 16, flew fine between, then
+  // didn't again in 26 and 31.
+  const session = arms("session", 4, 1, 33, (n) => ({ still: [2, 3, 5, 6, 7, 8, 14, 16, 26, 31].includes(n) ? [1] : [], air: [2, 3, 5, 6, 7, 8, 14, 16, 26, 31].includes(n) ? 1 : 25 }));
+  const alone = healthOf(session).checks[0];
+  assert.equal(alone.title, "Motor 2 (front right) didn't spin in 10 arms: 2, 3, 5–8, 14, 16, 26 and 31 on 4 Nov. It spins again from arm 32.");
+  const both = healthOf([...session, ...flash()]).checks[0];
+  assert.equal(both.title, "Motor 2 (front right) didn't spin in 26 arms: 25–50 on 6 Nov. It spins again from arm 52.");
+  assert.match(both.why, /It did this before too, in arms 2, 3, 5–8, 14, 16, 26 and 31 on 4 Nov\./);
+  // Five flights with it turning since (the hover in arm 52 and four more), and it is let go.
+  assert.equal(stillChecks([...flash(), ...arms("later", 8, 1, 4)]).length, 0);
+  assert.equal(stillChecks([...flash(), ...arms("later", 8, 1, 3)])[0].level, "warn");
+  // Hops with it turning don't count as flights.
+  assert.equal(stillChecks([...flash(), ...arms("later", 8, 1, 8, { air: 3 })])[0].level, "warn");
+});
+
+test("a change noted after a motor didn't spin: waiting for a pack, then it spins again", () => {
+  const swap = [{ id: "c1", at: "2026-11-07T12:00:00.000Z", text: "New motor 2" }];
+  const waiting = stillChecks(flash().slice(0, -1), swap);
+  assert.deepEqual(waiting.map((one) => [one.level, one.title]), [["note", "Motor 2 (front right) didn't spin in 26 arms: 25–50 on 6 Nov. Fly a pack since “New motor 2” to see that it spins."]]);
+  const spins = stillChecks([...flash(), ...arms("next", 8, 1, 2)], swap);
+  assert.deepEqual(spins.map((one) => [one.level, one.title]), [["good", "Since “New motor 2”, motor 2 spins again. Motor 2 (front right) didn't spin in 26 arms: 25–50 on 6 Nov."]]);
+  // A change noted before it stopped says nothing of it.
+  assert.equal(stillChecks(flash(), [{ id: "c0", at: day(1), text: "New props" }])[0].level, "warn");
+});
+
+test("runaway takeoff disarms no motor explains: a warn until it flies, a note when they keep happening", () => {
+  const race = [arm("race", 13, 1, { air: 3 }), arm("race", 13, 3, { air: 0.2, runaway: true }), arm("race", 13, 4, { air: 1 })];
+  const [check] = stillChecks(race);
+  assert.equal(check.level, "warn");
+  assert.equal(check.title, "It wouldn't take off: runaway takeoff protection disarmed it in arm 3 on 13 Nov, and it hasn't flown since.");
+  assert.match(check.steps.join(" "), /Motors tab/);
+  // It flew after: nothing to say about one.
+  assert.deepEqual(stillChecks([...race, arm("race", 13, 5, { air: 40 })]), []);
+  // Two lately, with flights between: worth knowing.
+  const twice = [...race, ...arms("race", 13, 5, 7, { air: 40 }), arm("race", 13, 8, { air: 0.3, runaway: true }), arm("race", 13, 9, { air: 40 })];
+  assert.deepEqual(stillChecks(twice).map((one) => [one.level, one.title]), [["note", "Runaway takeoff protection disarmed it 2 times lately: arms 3 and 8 on 13 Nov."]]);
+});
+
+test("a flight read before motors were checked, or without their speed, says nothing of it", () => {
+  const old = healthRow({ id: "aaaa-0", log: "aaaa", savedAt: now, index: 0 }, { flyingSeconds: 30, motors: { meanPct: [40, 40, 40, 40], count: 4 }, disarmCodes: [4] });
+  assert.deepEqual([old.still, old.spun, old.runaway, old.log], [[], null, false, "aaaa"]);
+  const read = healthRow({ id: "b-3", log: "b", savedAt: now, index: 3 }, { flyingSeconds: 1, motors: { count: 4 }, disarmCodes: [6], erpm: { still: [{ motor: 1, how: "slow", rpm: 220, others: 7500, topPct: 80 }], spun: [true, false, true, true] } });
+  assert.deepEqual([read.still, read.spun, read.runaway], [[1], [true, false, true, true], true]);
+  assert.deepEqual(stillChecks([old]), []);
+  assert.equal(healthOf(even(1, 10)).checks.filter((one) => one.level !== "good").length, 0);
 });

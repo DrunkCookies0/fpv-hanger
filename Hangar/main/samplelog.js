@@ -4,16 +4,24 @@
 // hum at 100 + 300 × output Hz and the frame at 180 Hz, and the rates are Actual 70 and 670.
 // Nothing in it is anyone's real flight.
 
-const names = ["loopIteration", "time", "axisP[0]", "axisP[1]", "axisP[2]", "axisI[0]", "axisI[1]", "axisI[2]", "axisD[0]", "axisD[1]", "axisF[0]", "axisF[1]", "axisF[2]",
+const baseNames = ["loopIteration", "time", "axisP[0]", "axisP[1]", "axisP[2]", "axisI[0]", "axisI[1]", "axisI[2]", "axisD[0]", "axisD[1]", "axisF[0]", "axisF[1]", "axisF[2]",
   "rcCommand[0]", "rcCommand[1]", "rcCommand[2]", "rcCommand[3]", "setpoint[0]", "setpoint[1]", "setpoint[2]", "setpoint[3]", "vbatLatest", "amperageLatest", "rssi",
   "gyroADC[0]", "gyroADC[1]", "gyroADC[2]", "accSmooth[0]", "accSmooth[1]", "accSmooth[2]",
   "motor[0]", "motor[1]", "motor[2]", "motor[3]", "gyroUnfilt[0]", "gyroUnfilt[1]", "gyroUnfilt[2]"];
-const signed = names.map((n) => (/^(loopIteration|time|vbatLatest|motor|rcCommand\[3\]|setpoint\[3\]|rssi|amperageLatest)/.test(n) ? 0 : 1));
-const predI = names.map((n) => (n === "rcCommand[3]" ? 4 : n === "vbatLatest" ? 9 : n === "motor[0]" ? 11 : /motor\[[123]\]/.test(n) ? 5 : 0));
-const encI = names.map((_, i) => (signed[i] ? 0 : 1));
-const predP = names.map((n) => (n === "loopIteration" ? 6 : n === "time" ? 2 : /gyro|motor/.test(n) ? 3 : 1));
-const encP = names.map((n) => (n === "loopIteration" ? 9 : /rcCommand|setpoint/.test(n) ? 8 : /axisI/.test(n) ? 7 : 0));
-const index = (name) => names.indexOf(name);
+
+/** The fields a made-up log carries, and how each is written: with each motor's speed (eRPM, from
+ *  bidirectional DShot) when `erpm`, written as Betaflight writes it. */
+function fieldsOf(erpm) {
+  const names = erpm ? [...baseNames, "eRPM[0]", "eRPM[1]", "eRPM[2]", "eRPM[3]"] : baseNames;
+  const signed = names.map((n) => (/^(loopIteration|time|vbatLatest|motor|eRPM|rcCommand\[3\]|setpoint\[3\]|rssi|amperageLatest)/.test(n) ? 0 : 1));
+  return {
+    names, signed,
+    predI: names.map((n) => (n === "rcCommand[3]" ? 4 : n === "vbatLatest" ? 9 : n === "motor[0]" ? 11 : /motor\[[123]\]/.test(n) ? 5 : 0)),
+    encI: names.map((_, i) => (signed[i] ? 0 : 1)),
+    predP: names.map((n) => (n === "loopIteration" ? 6 : n === "time" ? 2 : /gyro|motor/.test(n) ? 3 : 1)),
+    encP: names.map((n) => (n === "loopIteration" ? 9 : /rcCommand|setpoint/.test(n) ? 8 : /axisI/.test(n) ? 7 : 0)),
+  };
+}
 
 /** Bytes out, with the variable-byte and tagged encodings Betaflight writes. */
 class Writer {
@@ -71,8 +79,9 @@ const sampleTune = {
   simplified_dterm_filter: "1", simplified_dterm_filter_multiplier: "100", simplified_gyro_filter: "1", simplified_gyro_filter_multiplier: "100",
 };
 
-function header(vbat, { craft, uid, tune = {} }) {
+function header(vbat, { craft, uid, tune = {}, fields }) {
   const settings = { ...sampleTune, ...tune };
+  const { names, signed, predI, encI, predP, encP } = fields;
   return [
     "H Product:Blackbox flight data recorder by Nicholas Sherlock", "H Data version:2", "H I interval:32", "H P interval:1",
     "H Firmware type:Cleanflight", "H Firmware revision:Betaflight 4.5.1 (00000000) STM32F411", "H Board information:MADE MADEUPF411",
@@ -90,9 +99,16 @@ function header(vbat, { craft, uid, tune = {} }) {
  * A dump of `arms`, each `{ seconds, powerUp }` (arms with the same powerUp share one, its clock
  * running on; a new powerUp starts the clock again on a full pack). `rate` is frames a second.
  * `craft` and `uid` name the made-up whoop, and `tune` changes header lines of its tune
- * (`{ rollPID: "50,80,32" }`). Gives the dump's bytes.
+ * (`{ rollPID: "50,80,32" }`). With `erpm` each motor's speed is logged too, 3,500 RPM plus 60,000
+ * at full; an arm can then have `still`, a motor's index (0 for motor 1) that stays at 220 RPM
+ * however it is told, and `turtle`, motors 1 and 2 told full and 3 and 4 told nothing, as turtle
+ * mode does. An arm's `disarm` is Betaflight's reason (4, the switch, unless said; 6 is runaway
+ * takeoff, 10 turtle). Gives the dump's bytes.
  */
-export function sampleDump({ arms = [{ seconds: 20, powerUp: 0 }], rate = 1000, craft = "Test Whoop", uid = "MADEUP000000000000000001", seed = 11, tune = {} } = {}) {
+export function sampleDump({ arms = [{ seconds: 20, powerUp: 0 }], rate = 1000, craft = "Test Whoop", uid = "MADEUP000000000000000001", seed = 11, tune = {}, erpm = false } = {}) {
+  const fields = fieldsOf(erpm);
+  const { names, signed, predI, encI, predP, encP } = fields;
+  const index = (name) => names.indexOf(name);
   const w = new Writer();
   let next = seed;
   const rnd = () => { next = (next * 1103515245 + 12345) & 0x7fffffff; return next / 0x7fffffff; };
@@ -105,7 +121,7 @@ export function sampleDump({ arms = [{ seconds: 20, powerUp: 0 }], rate = 1000, 
       lastPowerUp = arm.powerUp;
     }
     const N = Math.round(arm.seconds * rate);
-    w.text(header(Math.round(pack * 100), { craft, uid, tune }));
+    w.text(header(Math.round(pack * 100), { craft, uid, tune, fields }));
     // The throttle: cruising, punches and chops, and the sticks moving each axis about.
     const thr = new Float64Array(N);
     for (let v = 0.4, i = 0; i < N;) {
@@ -143,7 +159,10 @@ export function sampleDump({ arms = [{ seconds: 20, powerUp: 0 }], rate = 1000, 
       const m = mavg[k];
       const drain = 0.6 * (k / N) * (arm.seconds / 60);
       const vb = Math.round(100 * (pack - drain - 0.5 * m));
-      const mot = [0, 1, 2, 3].map((q) => Math.round(48 + 1999 * Math.min(1, Math.max(0, m + 0.03 * gauss() + (q === 2 ? 0.02 : 0)))));
+      const told = [0, 1, 2, 3].map((q) => (arm.turtle ? (q < 2 ? 1 : null) : Math.min(1, Math.max(0, m + 0.03 * gauss() + (q === 2 ? 0.02 : 0)))));
+      // A motor turtle mode doesn't use is told 0, under the bottom of the motors' range.
+      const mot = told.map((v) => (v === null ? 0 : Math.round(48 + 1999 * v)));
+      const speed = told.map((v, q) => (v === null || q === arm.still ? (v === null ? 0 : 220) : 3500 + 60000 * v));
       const row = names.map((n) => {
         if (n === "loopIteration") return k;
         if (n === "time") return Math.round((start + k / rate) * 1e6);
@@ -157,6 +176,9 @@ export function sampleDump({ arms = [{ seconds: 20, powerUp: 0 }], rate = 1000, 
         if (found) return Math.round(un[Number(found[1])][k]);
         found = n.match(/^motor\[(\d)\]/);
         if (found) return mot[Number(found[1])];
+        // eRPM / 100, with 12 poles: 6 pole pairs.
+        found = n.match(/^eRPM\[(\d)\]/);
+        if (found) return Math.round((speed[Number(found[1])] * 6) / 100);
         if (n === "vbatLatest") return k % 20 === 0 || !prev ? vb : prev[index("vbatLatest")];
         if (n === "amperageLatest") return Math.round(100 * (0.5 + 9 * m));
         if (n === "accSmooth[2]") return 2048;
@@ -192,8 +214,8 @@ export function sampleDump({ arms = [{ seconds: 20, powerUp: 0 }], rate = 1000, 
       if (isI) { prev = row; prev2 = row; } else { prev2 = prev; prev = row; }
       if (k % 500 === 3) { w.byte(0x53); w.uvb(1); w.uvb(0); w.tag2_3s32([0, 1, 0]); }
     }
-    // Disarmed by the switch, then the end of this arm's log.
-    w.byte(0x45); w.byte(15); w.uvb(4);
+    // Disarmed (by the switch unless said), then the end of this arm's log.
+    w.byte(0x45); w.byte(15); w.uvb(arm.disarm ?? 4);
     w.byte(0x45); w.byte(255); w.text("End of log\0");
     clock = start + arm.seconds + 2;
     pack -= 0.6 * (arm.seconds / 60) + 0.05;

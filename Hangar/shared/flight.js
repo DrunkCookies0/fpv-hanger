@@ -152,6 +152,104 @@ export const disarmReasons = {
   7: "GPS rescue", 8: "serial command", 9: "landing", 10: "crash flip (turtle) done", 11: "launch abort",
 };
 
+/** Where each motor of a quad sits, in Betaflight's usual Quad X order. */
+export const corners = ["back right", "front right", "back left", "front left"];
+/** A motor by its number, with where it sits on a quad. */
+export const motorName = (k, count = 4) => (count === 4 && corners[k] ? `Motor ${k + 1} (${corners[k]})` : `Motor ${k + 1}`);
+
+// ---- A motor that won't spin
+
+/** Under this a motor is standing still: a stopped one reads a few hundred RPM, as its ESC can't
+ *  measure lower, and one idling turns 3,000 or more. */
+const stillRpm = 1000;
+
+/**
+ * Motors that stayed still while Betaflight asked them to spin, from each motor's output (0–1 of
+ * its range) and speed in RPM, frame by frame, `dt` seconds apart. A motor didn't spin when:
+ * - for most (60%+) of the time all the motors were told to spin and the others turned, it turned
+ *   at under a tenth of their speed, for 0.5 s or more; or
+ * - told past 40% for 0.2 s or more, as turtle mode does, it stayed under 1,000 RPM nearly (90%+)
+ *   all that time.
+ * The limits come from the pilot's own logs. A whoop's motor that had stopped sat still for all of
+ * every arm, 26 in a row (and two days before, it didn't start in seven arms of one session). In
+ * healthy arms a motor was slow for at most a third of a short arm, as a prop strike
+ * or a crash stops it for a moment; a motor in turtle mode reached 57,000 RPM or more and was under
+ * 1,000 RPM for at most two thirds of its time at full, against a stopped one's 750 at most. The two
+ * motors turtle mode doesn't use are told 0, so they aren't asked to spin and don't count.
+ *
+ * Gives `still`, `[{ motor, how, seconds, rpm, others, topPct }]` (how "slow" or "pushed"; rpm the
+ * motor's speed then, others the others'), and `spun`, whether each motor was seen turning freely.
+ */
+export function stillMotorsOf(mot, rpm, dt) {
+  const count = mot.length, n = count ? mot[0].length : 0;
+  const per = () => Array.from({ length: count }, () => []);
+  const judged = new Array(count).fill(0), pushed = new Array(count).fill(0);
+  const slow = per(), slowOthers = per(), stuck = per(), stuckOthers = per();
+  const others = new Float64Array(Math.max(0, count - 1));
+  for (let i = 0; i < n; i += 1) {
+    let allOn = count > 1;
+    for (let k = 0; k < count && allOn; k += 1) if (!(mot[k][i] > 0.02)) allOn = false;
+    for (let k = 0; k < count; k += 1) {
+      if (allOn) {
+        for (let j = 0, o = 0; j < count; j += 1) if (j !== k) others[o++] = rpm[j][i];
+        const theirs = others.length === 3 ? middle(others[0], others[1], others[2]) : median(others);
+        if (theirs >= 1500) {
+          judged[k] += 1;
+          if (rpm[k][i] < 0.1 * theirs) {
+            slow[k].push(rpm[k][i]);
+            slowOthers[k].push(theirs);
+          }
+        }
+      }
+      if (mot[k][i] > 0.4) {
+        pushed[k] += 1;
+        if (rpm[k][i] < stillRpm) {
+          stuck[k].push(rpm[k][i]);
+          // The others told as much at the time, as turtle mode tells two of them.
+          for (let j = 0; j < count; j += 1) if (j !== k && mot[j][i] > 0.4) stuckOthers[k].push(rpm[j][i]);
+        }
+      }
+    }
+  }
+  const still = [], spun = [];
+  for (let k = 0; k < count; k += 1) {
+    let topPct = 0;
+    for (let i = 0; i < n; i += 1) if (mot[k][i] > topPct) topPct = mot[k][i];
+    topPct = r(100 * topPct);
+    const slowShare = judged[k] ? slow[k].length / judged[k] : 0;
+    const stuckShare = pushed[k] ? stuck[k].length / pushed[k] : 0;
+    if (slow[k].length * dt >= 0.5 && slowShare >= 0.6) {
+      still.push({ motor: k, how: "slow", seconds: r(slow[k].length * dt, 1), rpm: r(median(slow[k])), others: r(median(slowOthers[k])), topPct });
+    } else if (pushed[k] * dt >= 0.2 && stuckShare >= 0.9) {
+      const theirs = median(stuckOthers[k]);
+      still.push({ motor: k, how: "pushed", seconds: r(pushed[k] * dt, 1), rpm: r(median(stuck[k])), others: Number.isFinite(theirs) ? r(theirs) : null, topPct });
+    }
+    spun.push((judged[k] * dt >= 0.3 && slowShare < 0.2) || (pushed[k] * dt >= 0.2 && stuckShare < 0.5));
+  }
+  return { still, spun };
+}
+
+/** The middle of three numbers. */
+const middle = (a, b, c) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
+
+/** A speed in words: to two figures, with a thousands comma. */
+export const rpmWords = (v) => {
+  const places = Math.max(0, Math.floor(Math.log10(Math.max(1, v))) - 1);
+  return (Math.round(v / 10 ** places) * 10 ** places).toLocaleString("en-US");
+};
+
+/** What a motor that didn't spin did, in a sentence. */
+export function stillWords(one, count = 4) {
+  const told = one.topPct >= 20 ? `, even told to go to ${one.topPct}%` : "";
+  if (one.how === "pushed") {
+    return `${motorName(one.motor, count)} didn't spin: told to go to ${one.topPct}%, it stayed at about ${rpmWords(one.rpm)} RPM${one.others ? ` while the motors told the same turned at about ${rpmWords(one.others)}` : ""}.`;
+  }
+  return `${motorName(one.motor, count)} didn't spin: it stayed at about ${rpmWords(one.rpm)} RPM while the others turned at about ${rpmWords(one.others)}${told}.`;
+}
+
+/** Whether an arm is worth keeping however short it was: a motor didn't spin, or it wouldn't take off. */
+export const showsTrouble = (f) => (f?.erpm?.still?.length ?? 0) > 0 || (f?.disarmCodes ?? []).includes(6);
+
 // ---- One armed log
 
 /**
@@ -410,6 +508,14 @@ export function analyseLog(L) {
     }
   }
 
+  // A motor that stayed still while it was told to spin, and which were seen turning: in every arm
+  // that logs the motors' speed, however short or idle, as a motor that won't start leaves only those.
+  if ([...Array(nMot).keys()].every((k) => L.has(`eRPM[${k}]`))) {
+    const poles = Number(h.motor_poles || 14);
+    const rpm = Array.from({ length: nMot }, (_, k) => Float64Array.from(get(`eRPM[${k}]`), (v) => (v * 100) / (poles / 2)));
+    res.erpm = { ...(res.erpm ?? {}), ...stillMotorsOf(mot, rpm, dt) };
+  }
+
   // One motor held at full while the others are well below: a desync, or a bad motor or prop.
   {
     let count = 0, run = 0, lastE = -1e9;
@@ -657,10 +763,13 @@ export function sayingsOf(f) {
   if (!f || f.tooShort || f.missing) return [{ level: "note", text: "Too short to say anything." }];
   const out = [];
   const add = (level, text) => out.push({ level, text });
+  // A motor that stayed still says so however short the arm: a motor that won't start makes one.
+  const still = f.erpm?.still ?? [];
+  for (const one of still) add("warn", stillWords(one, f.motors?.count ?? 4));
   for (const alarm of f.alarms ?? []) add("warn", `${alarm.text}.`);
   const codes = f.disarmCodes ?? [];
   if (codes.includes(1)) add("warn", "Disarmed by failsafe.");
-  if (codes.includes(6)) add("warn", "Disarmed by runaway takeoff protection: check the motor order and direction, and the props.");
+  if (codes.includes(6)) add("warn", still.length ? "Disarmed by runaway takeoff protection: it couldn't take off with a motor still." : "Disarmed by runaway takeoff protection: check the motor order and direction, and the props.");
   if (codes.includes(5)) add("warn", "Disarmed by crash protection.");
   if (codes.includes(10)) add("note", "Ended with a turtle flip.");
   // An arm on the bench, a hop or a crash at take-off: its motors and pack say nothing worth saying.
