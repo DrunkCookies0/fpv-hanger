@@ -2,6 +2,10 @@
 
 Versions are `0.MINOR.PATCH` while the app is young. The middle number goes up when something is added or the way you use the app changes. The last number goes up for fixes only. The number lives in the `VERSION` file.
 
+## v0.38.0 (19 December 2026)
+
+- **RaceGOW6 Tracks 6 and 7 are in 3D**, with their laps. Track 6 has the raised gate flown both ways, the ladder round the tall pole and the corkscrew at the back; Track 7 has its two free-standing rows, the split-S, the ladder and the Immelmann through the double stack. Both were made from the series' own track videos, pipe by pipe against the parts lists, with each gate in the order the flythrough takes it.
+
 ## v0.36.0 (6 December 2026)
 
 - **Health now catches a motor that won't spin.** Every arm in a log, however short, is checked for a motor that stays still while Betaflight tells it to spin, from the motor speeds a log keeps with bidirectional DShot. A drone's Health tab names the motor, where it sits on the quad and the arms it stayed still in, and says when it spins again. It keeps saying so until you note what you did about it on the Build tab and it spins, or until it has spun through five flights. A prop strike or a crash that stops a motor for a moment doesn't count, and nor do the two motors turtle mode leaves still.

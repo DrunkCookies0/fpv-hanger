@@ -14,9 +14,9 @@ inside the packaged app.
     sha256 8923876afa8db5585022d7860ec7e589af192f441c56793971276d450ed3bbfa
     unpacked as darwin-arm64/ffmpeg
 
-  FFmpeg 8.1 for Windows, 64-bit (GPL build, with libx264): n8.1.4-4-g49be4137df, built 6 December 2026
-    https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-06-12-40/ffmpeg-n8.1.4-4-g49be4137df-win64-gpl-8.1.zip
-    sha256 8e01578448bbc41105c7d5f1d7310c1c20675cf44f84fee56522b56c8c76d34e
+  FFmpeg 8.1 for Windows, 64-bit (GPL build, with libx264): n8.1.4-43-gfc652537fd, built 19 December 2026
+    https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-19-13-21/ffmpeg-n8.1.4-43-gfc652537fd-win64-gpl-8.1.zip
+    sha256 d0369dcb8b6aa43ca2cc98f3410a4c2d8c239931ebc34127e86d6370a0526838
     ffmpeg.exe and its licence unpacked into win32-x64/
     The builder keeps a dated build like this one for about two weeks. For a release made after it
     has gone, take the newest dated build from https://github.com/BtbN/FFmpeg-Builds/releases, put

@@ -45,11 +45,11 @@ fi
 # FFmpeg for Windows. The builder keeps a dated build for about two weeks, so this address is moved
 # on when a release is made after that: see vendor/README.txt.
 if [[ ! -f vendor/win32-x64/ffmpeg.exe ]]; then
-  fetch ffmpeg-win/ffmpeg-n8.1.4-4-g49be4137df-win64-gpl-8.1.zip \
-    https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-06-12-40/ffmpeg-n8.1.4-4-g49be4137df-win64-gpl-8.1.zip \
-    8e01578448bbc41105c7d5f1d7310c1c20675cf44f84fee56522b56c8c76d34e
+  fetch ffmpeg-win/ffmpeg-n8.1.4-43-gfc652537fd-win64-gpl-8.1.zip \
+    https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-19-13-21/ffmpeg-n8.1.4-43-gfc652537fd-win64-gpl-8.1.zip \
+    d0369dcb8b6aa43ca2cc98f3410a4c2d8c239931ebc34127e86d6370a0526838
   mkdir -p vendor/win32-x64
-  unzip -q -j -o vendor/downloads/ffmpeg-win/ffmpeg-n8.1.4-4-g49be4137df-win64-gpl-8.1.zip "*/bin/ffmpeg.exe" "*/LICENSE.txt" -d vendor/win32-x64
+  unzip -q -j -o vendor/downloads/ffmpeg-win/ffmpeg-n8.1.4-43-gfc652537fd-win64-gpl-8.1.zip "*/bin/ffmpeg.exe" "*/LICENSE.txt" -d vendor/win32-x64
   mv vendor/win32-x64/LICENSE.txt vendor/win32-x64/FFmpeg-LICENSE.txt
 fi
 
